@@ -23,8 +23,6 @@ from tenxgraph.utils import metrics
 from tenxgraph.utils.background_task_manager import BackgroundTaskManager
 from tenxgraph.utils.injection import fresh
 from tenxgraph.utils.log_safety import TRACE_ONLY_ERROR_KEYS
-from tenxgraph.utils.temp_perf import done as _perf_done  # TEMP-PERF
-from tenxgraph.utils.temp_perf import now as _perf_now  # TEMP-PERF
 
 
 logger = logging.getLogger("tenxgraph.publisher")
@@ -291,7 +289,6 @@ def publish_event(
     if not groups["observability"] and not groups["events"]:
         return
 
-    _tp0 = _perf_now()  # TEMP-PERF
     # Snapshot the event first: the run loop reuses one event object and edits its data,
     # metadata and phase between publishes, so a queued copy would otherwise send the last
     # values for every event. ``timestamp`` is the moment of this publish for the same reason.
@@ -317,7 +314,6 @@ def publish_event(
         if events_state:
             kept["state"] = bound_state_snapshot(state, _group_limit(groups["events"]))
         _deliver(event.model_copy(update={**update, "data": kept}), groups["events"], task_manager)
-    _perf_done("core_publish_event_build", _tp0)  # TEMP-PERF
 
 
 def _plain_state(state: Any) -> Any:

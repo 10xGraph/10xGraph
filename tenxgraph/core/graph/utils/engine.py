@@ -33,8 +33,6 @@ from tenxgraph.utils.callbacks import CallbackManager, GraphLifecycleContext
 from tenxgraph.utils.injection import fresh
 from tenxgraph.utils.interrupt import GraphInterrupt, node_scope, resume_values
 from tenxgraph.utils.logging import log_context_scope
-from tenxgraph.utils.temp_perf import done as _perf_done  # TEMP-PERF
-from tenxgraph.utils.temp_perf import now as _perf_now  # TEMP-PERF
 
 from .error_text import client_error_text
 from .guards import execute_with_guards, node_guards, node_metrics, stream_with_guards
@@ -126,7 +124,6 @@ class GraphEngine(GraphRunMixin):
         paused (``fire_interrupt``) and a cancelled one with ``run.stopped``
         (``finalize_cancelled_run``), so no ``run.completed`` follows them.
         """
-        _tp0 = _perf_now()  # TEMP-PERF
         logger.info("Starting graph run, streaming=%s", streaming)
         start_time = time.time()
         input_data = input_data or {}
@@ -155,7 +152,6 @@ class GraphEngine(GraphRunMixin):
             # try: a refused resume still ends the run with run.failed.
             state, config = await self._start_run(state, input_data, config)
             result.state = state
-            _perf_done("core_engine_setup", _tp0)  # TEMP-PERF
             async with aclosing(self._loop(result, input_data, config, streaming)) as chunks:
                 async for chunk in chunks:
                     yield chunk
@@ -409,11 +405,9 @@ class GraphEngine(GraphRunMixin):
                         yield note("graph_invoked", StreamEvent.ERROR, state=state, reason=reason)
                     raise error
 
-            _tp3 = _perf_now()  # TEMP-PERF
             state, trimmed = await self._complete_run(
                 state, config, lifecycle_context, messages, step, current_node, last_save
             )
-            _perf_done("core_complete_run", _tp3)  # TEMP-PERF
             run.state = state
             if streaming:
                 yield note(
