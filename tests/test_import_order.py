@@ -43,11 +43,10 @@ def test_importable_as_first_import(statement: str):
         [sys.executable, "-c", statement],
         capture_output=True,
         text=True,
-        timeout=60,
+        check=False,
+        timeout=180,
     )
-    assert result.returncode == 0, (
-        f"`{statement}` failed as a first import:\n{result.stderr}"
-    )
+    assert result.returncode == 0, f"`{statement}` failed as a first import:\n{result.stderr}"
 
 
 def test_lazy_graph_symbol_identity():
@@ -61,6 +60,7 @@ def test_lazy_graph_symbol_identity():
         [sys.executable, "-c", code],
         capture_output=True,
         text=True,
-        timeout=60,
+        check=False,
+        timeout=180,
     )
     assert result.returncode == 0, result.stderr

@@ -23,6 +23,17 @@ def _tasks_left(before: set[asyncio.Task]) -> list[asyncio.Task]:
     return [t for t in asyncio.all_tasks() - before if not t.done()]
 
 
+async def _wait_until(predicate, timeout: float = 10.0) -> bool:
+    """Poll the async ``predicate`` until it is true or ``timeout`` seconds pass."""
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout
+    while not await predicate():
+        if loop.time() > deadline:
+            return False
+        await asyncio.sleep(0.05)
+    return True
+
+
 async def _two_node_graph(checkpointer):
     async def first(state: AgentState):
         return Message.text_message("first", role="assistant")
@@ -59,7 +70,17 @@ async def test_break_between_nodes_leaves_a_usable_thread(how):
         await gen.aclose()
     else:
         del gen
-    await asyncio.sleep(0.5)
+
+    async def settled() -> bool:
+        state = await cp.aget_state(config)
+        status = state.execution_meta.status if state else None
+        return (
+            "running" not in str(status).lower()
+            and await cp.aget_active_run(config) is None
+            and _tasks_left(before) == []
+        )
+
+    await _wait_until(settled)
 
     # Nothing was saved yet (the first chunk comes before the first checkpoint), so the thread
     # is simply new; it must not read as running.
@@ -74,13 +95,18 @@ async def test_break_between_nodes_leaves_a_usable_thread(how):
 @pytest.mark.parametrize("how", ["aclose", "drop"])
 async def test_break_while_a_tool_runs_leaves_no_task(how):
     started = asyncio.Event()
+    cancelled = asyncio.Event()
     finished = []
 
     async def slow_tool(emit: StreamEmitter | None = None, tool_call_id: str | None = None):
         if emit is not None:
             emit.progress("working")
         started.set()
-        await asyncio.sleep(0.5)
+        try:
+            await asyncio.sleep(30)
+        except asyncio.CancelledError:
+            cancelled.set()
+            raise
         finished.append(True)
         return "done"
 
@@ -111,7 +137,22 @@ async def test_break_while_a_tool_runs_leaves_no_task(how):
     else:
         del gen, chunk
         gc.collect()
-    await asyncio.sleep(0.8)
+
+    try:
+        await asyncio.wait_for(cancelled.wait(), timeout=15)
+    except TimeoutError:
+        pytest.fail("the tool should have been cancelled")
+
+    async def settled() -> bool:
+        state = await cp.aget_state(config)
+        status = state.execution_meta.status if state else None
+        return (
+            "running" not in str(status).lower()
+            and await cp.aget_active_run(config) is None
+            and _tasks_left(before) == []
+        )
+
+    await _wait_until(settled)
 
     state = await cp.aget_state(config)
     status = state.execution_meta.status if state else None
