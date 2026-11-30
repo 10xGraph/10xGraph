@@ -22,7 +22,7 @@ from tenxgraph.runtime.adapters.llm.base_converter import BaseConverter
 from tenxgraph.runtime.adapters.llm.model_response_converter import ModelResponseConverter
 from tenxgraph.runtime.publisher.base_publisher import BasePublisher
 from tenxgraph.runtime.publisher.events import ContentType, Event, EventModel, EventType
-from tenxgraph.runtime.publisher.otel_publisher import OtelPublisher
+from tenxgraph.runtime.publisher.otel_publisher import ObservabilityLevel, OtelPublisher
 from tenxgraph.runtime.publisher.publish import publish_event
 from tenxgraph.runtime.publisher.trace_context import find_span, tool_span, use_trace_span
 from tenxgraph.utils.constants import END
@@ -252,6 +252,96 @@ async def test_tool_end_with_error_records_an_exception_event(otel):
     assert exc.attributes["exception.type"] == "ValueError"
     assert exc.attributes["exception.message"] == "bad thing"
     assert "ValueError: bad thing" in exc.attributes["exception.stacktrace"]
+
+
+def _tool_error_events():
+    data = {"function_name": "t", "tool_call_id": "c1"}
+    failed = {**data, "error": "No customer bob@corp.com", **error_details(_pii_error())}
+    return [
+        _event(Event.GRAPH_EXECUTION, EventType.START),
+        _event(Event.TOOL_EXECUTION, EventType.START, "t", data),
+        _event(Event.TOOL_EXECUTION, EventType.END, "t", failed),
+        _event(Event.NODE_EXECUTION, EventType.START, "N"),
+        _event(Event.NODE_EXECUTION, EventType.ERROR, "N", failed),
+        _event(
+            Event.GRAPH_EXECUTION,
+            EventType.ERROR,
+            data={"error": "No customer bob@corp.com", "error_type": "ValueError"},
+            metadata={"event_name": "run.failed"},
+        ),
+    ]
+
+
+def _pii_error():
+    try:
+        raise ValueError("No customer bob@corp.com")
+    except ValueError as exc:
+        return exc
+
+
+def _all_text(span):
+    parts = [span.status.description or ""]
+    for e in span.events:
+        parts += [str(v) for v in e.attributes.values()]
+    return " ".join(parts)
+
+
+@pytest.mark.asyncio
+async def test_spans_level_records_the_exception_type_only(otel):
+    pub = OtelPublisher(tracer=otel.tracer, level=ObservabilityLevel.SPANS)
+    for e in _tool_error_events():
+        await pub.publish(e)
+    for name in ("execute_tool t", "N", "invoke_agent 10xgraph"):
+        (span,) = _spans(otel, name)
+        assert span.status.status_code.name == "ERROR"
+        assert span.status.description == "error"
+        assert "bob@corp.com" not in _all_text(span)
+        assert "Traceback" not in _all_text(span)
+        (exc,) = [e for e in span.events if e.name in ("exception", "graph.error")]
+        assert dict(exc.attributes) == {"exception.type": "ValueError"}
+
+
+@pytest.mark.asyncio
+async def test_spans_level_input_rejected_and_stop_keep_text_out(otel):
+    pub = OtelPublisher(tracer=otel.tracer, level=ObservabilityLevel.SPANS)
+    await pub.publish(
+        _event(
+            Event.GRAPH_EXECUTION,
+            EventType.ERROR,
+            data={"error": "bad bob@corp.com", "error_type": "ValueError"},
+            metadata={"event_name": "input.rejected"},
+        )
+    )
+    await pub.publish(_event(Event.GRAPH_EXECUTION, EventType.START))
+    await pub.publish(
+        _event(
+            Event.GRAPH_EXECUTION,
+            EventType.INTERRUPTED,
+            data={"interrupt_type": "stop", "reason": "user said bob@corp.com"},
+            metadata={"event_name": "run.stopped"},
+        )
+    )
+    rejected, stopped = _spans(otel, "invoke_agent 10xgraph")
+    (ev,) = [e for e in rejected.events if e.name == "graph.validation_rejected"]
+    assert dict(ev.attributes) == {"exception.type": "ValueError"}
+    (ev,) = [e for e in stopped.events if e.name == "graph.stopped"]
+    assert "reason" not in ev.attributes
+    assert ev.attributes["interrupt_type"] == "stop"
+
+
+@pytest.mark.asyncio
+async def test_standard_level_keeps_message_and_stacktrace(otel):
+    pub = OtelPublisher(tracer=otel.tracer, level=ObservabilityLevel.STANDARD)
+    for e in _tool_error_events():
+        await pub.publish(e)
+    (tool,) = _spans(otel, "execute_tool t")
+    assert tool.status.description == "No customer bob@corp.com"
+    (exc,) = [e for e in tool.events if e.name == "exception"]
+    assert exc.attributes["exception.message"] == "No customer bob@corp.com"
+    assert "ValueError: No customer bob@corp.com" in exc.attributes["exception.stacktrace"]
+    (graph,) = _spans(otel, "invoke_agent 10xgraph")
+    (ev,) = [e for e in graph.events if e.name == "graph.error"]
+    assert ev.attributes["error"] == "No customer bob@corp.com"
 
 
 @pytest.mark.asyncio

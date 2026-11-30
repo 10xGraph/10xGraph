@@ -22,6 +22,7 @@ from tenxgraph.storage.media.capabilities import (
     MediaTransportMode,
     get_capabilities,
 )
+from tenxgraph.utils.log_safety import redact_url
 from tenxgraph.utils.media_scheme import MEDIA_SCHEMES, strip_media_scheme
 
 from .storage.base import BaseMediaStore
@@ -322,13 +323,12 @@ class MediaRefResolver:
 
                     return types.Part.from_bytes(data=data, mime_type=mime)
             except Exception as exc:
+                # Type only: the URL can be signed, and httpx errors repeat it in full.
                 logger.warning(
-                    "inline_bytes transport failed to fetch %s for provider %s (%s: %s)",
-                    ref.url,
+                    "inline_bytes transport failed to fetch %s for provider %s (%s)",
+                    redact_url(ref.url),
                     provider,
                     type(exc).__name__,
-                    exc,
-                    exc_info=True,
                 )
                 return None
 

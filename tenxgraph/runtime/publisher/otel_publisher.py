@@ -396,12 +396,18 @@ class OtelPublisher(BasePublisher):
         own, started and ended at once."""
         from opentelemetry.trace import StatusCode
 
-        error_msg = str(event.data.get("error", ""))
+        # SPANS keeps the error text (it can hold user content) out: the type only.
+        if self._level == ObservabilityLevel.SPANS:
+            error_msg = "error"
+            error_attrs = _error_type_attrs(event)
+        else:
+            error_msg = str(event.data.get("error", ""))
+            error_attrs = {"error": error_msg}
         if event.metadata.get("event_name") == "input.rejected":
             rejected = self._start_graph_span(event)
             rejected.set_attribute(GRAPH_RUN_STATUS, "input_rejected")
             rejected.set_status(StatusCode.ERROR, "input_rejected")
-            rejected.add_event("graph.validation_rejected", attributes={"error": error_msg})
+            rejected.add_event("graph.validation_rejected", attributes=error_attrs)
             rejected.end(end_time=_ns(event.timestamp))
             return
 
@@ -411,7 +417,7 @@ class OtelPublisher(BasePublisher):
         self._end_unfinished(event)
         span.set_attribute(GRAPH_RUN_STATUS, "failed")
         span.set_status(StatusCode.ERROR, error_msg)
-        span.add_event("graph.error", attributes={"error": error_msg})
+        span.add_event("graph.error", attributes=error_attrs)
         span.end(end_time=_ns(event.timestamp))
 
     def _end_unfinished(self, event: EventModel, *, cancelled: bool = False) -> None:
@@ -448,7 +454,10 @@ class OtelPublisher(BasePublisher):
         self._end_unfinished(event, cancelled=name == "run.stopped")
         status = "stopped" if name == "run.stopped" else "interrupted"
         attrs: dict[str, Any] = {"interrupted": True}
-        for key in ("interrupted_node", "interrupt_type", "reason"):
+        keys = ["interrupted_node", "interrupt_type"]
+        if self._level != ObservabilityLevel.SPANS:
+            keys.append("reason")
+        for key in keys:
             value = event.data.get(key) or event.metadata.get(key)
             if value:
                 attrs[key] = str(value)
@@ -545,7 +554,7 @@ class OtelPublisher(BasePublisher):
         span = self._registry.pop_child(event.run_id, key)
         if span is None:
             return
-        _record_error(span, event, name)
+        _record_error(span, event, name, details=self._level != ObservabilityLevel.SPANS)
         span.end(end_time=_ns(event.timestamp))
 
     # ── LLM span handlers ────────────────────────────────────────────────────
@@ -730,7 +739,9 @@ class OtelPublisher(BasePublisher):
         if event.metadata.get("denied"):
             span.set_attribute(TOOL_DENIED, True)
         if event.data.get("error"):
-            _record_error(span, event, "tool.error")
+            _record_error(
+                span, event, "tool.error", details=self._level != ObservabilityLevel.SPANS
+            )
         else:
             span.set_status(StatusCode.OK)
         span.end(end_time=_ns(event.timestamp))
@@ -778,11 +789,26 @@ def _tool_key(event: EventModel) -> str:
     return tool_span_key(event.data.get("tool_call_id") or _tool_name(event))
 
 
-def _record_error(span: Span, event: EventModel, name: str) -> None:
+def _error_type_attrs(event: EventModel) -> dict[str, str]:
+    error_type = event.data.get("error_type")
+    return {"exception.type": str(error_type)} if error_type else {}
+
+
+def _record_error(span: Span, event: EventModel, name: str, *, details: bool) -> None:
     """Error status, the ``<name>`` event, and the OTEL ``exception`` event when the event
-    carries the exception (``error_type``, ``error_message``, ``error_traceback``)."""
+    carries the exception (``error_type``, ``error_message``, ``error_traceback``).
+
+    Without ``details`` (level SPANS) the status text is "error" and only ``exception.type``
+    is recorded: the message and traceback can hold user content.
+    """
     from opentelemetry.trace import StatusCode
 
+    if not details:
+        span.set_status(StatusCode.ERROR, "error")
+        span.add_event(name)
+        if event.data.get("error_type"):
+            span.add_event("exception", attributes=_error_type_attrs(event))
+        return
     error_msg = str(event.data.get("error") or "")
     span.set_status(StatusCode.ERROR, error_msg)
     span.add_event(name, attributes={"error": error_msg})

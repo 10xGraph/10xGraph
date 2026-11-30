@@ -280,7 +280,7 @@ async def validate_message_content(
             publish_lifecycle(
                 config,
                 "validation_rejected",
-                {"error": str(e), "rejected_count": len(message)},
+                {"error": str(e), "error_type": type(e).__name__, "rejected_count": len(message)},
                 {"event_name": "input.rejected"},
                 event_type=EventType.ERROR,
                 content_type=ContentType.ERROR,

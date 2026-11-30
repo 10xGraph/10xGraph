@@ -10,7 +10,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
+from tenxgraph.core.state.message_block import MediaRef
 from tenxgraph.storage.media import MediaFetchPolicy, MediaURLError, fetch_media_url
+from tenxgraph.storage.media.resolver import MediaRefResolver
 from tenxgraph.utils import safe_http
 
 
@@ -522,3 +524,22 @@ def test_prebuilt_agents_pass_the_policy_through() -> None:
 
     for cls in (ReactAgent, RAGAgent, SwarmAgent, SupervisorTeamAgent):
         assert "media_policy" in inspect.signature(cls.compile).parameters
+
+
+@pytest.mark.asyncio
+async def test_inline_bytes_failure_log_has_no_query_string(caplog) -> None:
+    url = "https://bucket.example.com/a.png?X-Amz-Signature=SECRET&sv=1"
+
+    async def fail(_url: str):
+        # httpx errors repeat the whole URL
+        raise MediaURLError(f"download failed for {url}")
+
+    resolver = MediaRefResolver()
+    resolver._fetch_external_url = fail  # type: ignore[method-assign]
+    ref = MediaRef(kind="url", url=url, mime_type="image/png")
+    with caplog.at_level("WARNING", logger="tenxgraph.media.resolver"):
+        assert await resolver._transport_inline_bytes(ref, "openai") is None
+    assert "SECRET" not in caplog.text
+    assert "https://bucket.example.com/a.png" in caplog.text
+    assert "MediaURLError" in caplog.text
+    assert all(r.exc_info is None for r in caplog.records)

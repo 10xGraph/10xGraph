@@ -78,6 +78,7 @@ from tenxgraph.runtime.publisher.base_publisher import BasePublisher
 from tenxgraph.utils.command import Command
 from tenxgraph.utils.constants import END
 from tenxgraph.utils.id_generator import BaseIDGenerator, DefaultIDGenerator
+from tenxgraph.utils.log_safety import log_safe
 
 
 logger = logging.getLogger("tenxgraph.prebuilt.supervisor_team")
@@ -311,7 +312,10 @@ def _resolve_decision(raw: str, worker_names: list[str], rounds: int) -> str:
             logger.debug("Supervisor routing to %s (round %d).", name, rounds)
             return name
 
-    logger.warning("Supervisor response %r does not match any worker; terminating.", raw)
+    logger.warning(
+        "Supervisor response (%d chars) does not match any worker; terminating.", len(raw)
+    )
+    logger.debug("Supervisor response: %s", log_safe(raw))
     return END
 
 

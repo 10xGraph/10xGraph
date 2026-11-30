@@ -1,6 +1,8 @@
 """Tests for secret redaction in logging utilities."""
 
+import io
 import logging
+import sys
 
 import pytest
 
@@ -48,6 +50,24 @@ class TestMaskSecrets:
         assert "***REDACTED***" in out
         # Non-secret query params are preserved
         assert "expires=99" in out
+
+    @pytest.mark.parametrize(
+        ("dsn", "kept"),
+        [
+            ("postgresql://app:S3cretPw@db/app", "postgresql://app:***REDACTED***@db/app"),
+            ("redis://:S3cretPw@redis:6379/0", "redis://:***REDACTED***@redis:6379/0"),
+            (
+                "postgresql+asyncpg://u:S3cretPw@h:5432/d",
+                "postgresql+asyncpg://u:***REDACTED***@h:5432/d",
+            ),
+        ],
+    )
+    def test_dsn_password_redacted_keeps_scheme_user_host(self, dsn, kept):
+        assert mask_secrets(f"connect failed to {dsn} now") == f"connect failed to {kept} now"
+
+    def test_url_with_port_and_no_userinfo_is_unchanged(self):
+        text = "GET http://host:8080/path and redis://redis:6379/0"
+        assert mask_secrets(text) == text
 
     def test_plain_text_is_unchanged(self):
         text = "Switching to fallback model gemini-2.5-flash (provider=google)"
@@ -98,3 +118,39 @@ class TestSecretRedactionFilter:
         finally:
             log.removeHandler(handler)
             log.filters.clear()
+
+
+def _log_through_handler(exc: BaseException) -> str:
+    stream = io.StringIO()
+    handler = logging.StreamHandler(stream)
+    handler.setFormatter(logging.Formatter("%(message)s"))
+    handler.addFilter(SecretRedactionFilter())
+    log = logging.getLogger("tenxgraph.test.traceback")
+    log.addHandler(handler)
+    log.propagate = False
+    try:
+        try:
+            raise exc
+        except type(exc):
+            log.exception("connect failed")
+    finally:
+        log.removeHandler(handler)
+        log.propagate = True
+    return stream.getvalue()
+
+
+class TestTracebackRedaction:
+    def test_handler_prints_masked_exception_text(self):
+        out = _log_through_handler(ConnectionError("postgresql://app:S3cretPw@db/app refused"))
+        assert "S3cretPw" not in out
+        assert "postgresql://app:***REDACTED***@db/app refused" in out
+        assert "Traceback (most recent call last)" in out
+
+    def test_traceback_without_secret_is_left_to_the_formatter(self):
+        record = logging.LogRecord("t", logging.ERROR, __file__, 1, "boom", (), None)
+        try:
+            raise ValueError("nothing secret")
+        except ValueError:
+            record.exc_info = sys.exc_info()
+        SecretRedactionFilter().filter(record)
+        assert record.exc_text is None

@@ -37,6 +37,7 @@ from tenxgraph.core.state.message_block import (
     TextBlock,
     ToolCallBlock,
 )
+from tenxgraph.utils.log_safety import log_safe
 
 from .base_converter import BaseConverter
 from .reasoning_utils import (
@@ -116,7 +117,12 @@ class OpenAIResponsesConverter(BaseConverter):
         output_items = getattr(response, "output", [])
 
         if not output_items:
-            logger.warning("OpenAI Responses API response has no output items: %s", response)
+            logger.warning(
+                "OpenAI Responses API response has no output items (id=%s, status=%s)",
+                getattr(response, "id", None),
+                getattr(response, "status", None),
+            )
+            logger.debug("OpenAI Responses API response: %s", log_safe(response, 2000))
 
         for item in output_items:
             item_type = getattr(item, "type", None)

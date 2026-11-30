@@ -173,6 +173,7 @@ class GraphEngine(GraphRunMixin):
             _set_run_end(event, EventType.ERROR, "run.failed", result)
             event.metadata["time_taken"] = time.time() - start_time
             event.data["error"] = str(e)
+            event.data["error_type"] = type(e).__name__
             event.content_type = [ContentType.ERROR, ContentType.STATE]
             publish_event(event)
             raise

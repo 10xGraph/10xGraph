@@ -3,6 +3,7 @@
 from unittest.mock import MagicMock
 
 import logging
+from types import SimpleNamespace
 
 import pytest
 
@@ -236,6 +237,23 @@ class TestGoogleGenAIConverter:
         assert message.content[0].media.mime_type == "video/mp4"
 
     @pytest.mark.asyncio
+    async def test_empty_response_warning_has_no_body(self, converter, caplog):
+        class _Response(MockGenerateContentResponse):
+            prompt_feedback = SimpleNamespace(block_reason="SAFETY")
+
+            def __repr__(self):
+                return "Response(text='bob@corp.com')"
+
+        with caplog.at_level(logging.DEBUG, logger="tenxgraph.adapters.google_genai"):
+            await converter.convert_response(_Response(candidates=[]))
+        (warning,) = [r for r in caplog.records if r.levelname == "WARNING"]
+        assert warning.getMessage() == (
+            "Google GenAI response has no candidates (block_reason=SAFETY)"
+        )
+        debug = [r.getMessage() for r in caplog.records if r.levelname == "DEBUG"]
+        assert any("bob@corp.com" in m for m in debug)
+
+    @pytest.mark.asyncio
     async def test_convert_empty_response(self, converter):
         """Test converting an empty response (no candidates)."""
         # Create mock response with no candidates
@@ -265,7 +283,8 @@ class TestGoogleGenAIConverter:
 
         assert isinstance(message, Message)
         assert message.content == []
-        assert "OpenAI response has no choices" in caplog.text
+        assert "OpenAI response has no choices (id=resp_123, model=gpt-4o-mini)" in caplog.text
+        assert "MagicMock" not in caplog.text  # no repr of the whole response
 
     @pytest.mark.asyncio
     async def test_openai_responses_converter_logs_warning_for_missing_output(self, caplog):
@@ -284,7 +303,11 @@ class TestGoogleGenAIConverter:
 
         assert isinstance(message, Message)
         assert message.content == []
-        assert "OpenAI Responses API response has no output items" in caplog.text
+        assert (
+            "OpenAI Responses API response has no output items (id=resp_456, status=completed)"
+            in caplog.text
+        )
+        assert "MagicMock" not in caplog.text  # no repr of the whole response
 
     @pytest.mark.asyncio
     async def test_convert_response_with_none_content_parts(self, converter):

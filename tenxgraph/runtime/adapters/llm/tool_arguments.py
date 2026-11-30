@@ -12,10 +12,10 @@ import json
 import logging
 from typing import Any
 
+from tenxgraph.utils.log_safety import log_safe
+
 
 logger = logging.getLogger("tenxgraph.llm")
-
-_LOG_LIMIT = 200
 
 #: Result text sent back to the model when a tool call's arguments are unusable.
 INVALID_TOOL_ARGUMENTS_MESSAGE = (
@@ -24,15 +24,12 @@ INVALID_TOOL_ARGUMENTS_MESSAGE = (
 )
 
 
-def _preview(raw: Any) -> str:
-    text = raw if isinstance(raw, str) else repr(raw)
-    if len(text) > _LOG_LIMIT:
-        return f"{text[:_LOG_LIMIT]}... ({len(text)} chars)"
-    return text
-
-
 def _invalid(tool_name: str, error: str, raw: Any) -> tuple[dict[str, Any], str]:
-    logger.warning("Tool '%s' arguments invalid: %s; arguments=%s", tool_name, error, _preview(raw))
+    # The arguments are model-written (often user data): length at WARNING, text at DEBUG.
+    text = raw if isinstance(raw, str) else repr(raw)
+    name = log_safe(tool_name)
+    logger.warning("Tool '%s' arguments invalid: %s (%d chars)", name, error, len(text))
+    logger.debug("Tool '%s' invalid arguments: %s", name, log_safe(text))
     return {}, error
 
 

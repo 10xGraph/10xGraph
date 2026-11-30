@@ -45,6 +45,17 @@ class TestParser:
         assert caplog.records
         assert len(caplog.text) < 1500
 
+    def test_warning_has_length_not_arguments(self, caplog):
+        raw = '{"email": "bob@corp.com", '
+        with caplog.at_level("DEBUG", logger="tenxgraph.llm"):
+            parse_tool_arguments(raw, tool_name="lookup")
+        (warning,) = [r for r in caplog.records if r.levelname == "WARNING"]
+        assert "bob@corp.com" not in warning.getMessage()
+        assert "lookup" in warning.getMessage()
+        assert f"({len(raw)} chars)" in warning.getMessage()
+        (debug,) = [r for r in caplog.records if r.levelname == "DEBUG"]
+        assert "bob@corp.com" in debug.getMessage()
+
 
 def _openai_response(arguments):
     function = SimpleNamespace(name="calc", arguments=arguments)
