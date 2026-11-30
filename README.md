@@ -7,6 +7,7 @@
 [![PyPI](https://img.shields.io/pypi/v/10xgraph?color=blue)](https://pypi.org/project/10xgraph/)
 [![Python](https://img.shields.io/pypi/pyversions/10xgraph)](https://pypi.org/project/10xgraph/)
 [![License](https://img.shields.io/github/license/10xGraph/10xGraph)](https://github.com/10xGraph/10xGraph/blob/main/LICENSE)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/10xGraph/10xGraph/badge)](https://scorecard.dev/viewer/?uri=github.com/10xGraph/10xGraph)
 [![Star on GitHub](https://img.shields.io/badge/GitHub-Star-181717?logo=github)](https://github.com/10xGraph/10xGraph)
 
 10xGraph is open-source, self-hosted infrastructure for AI applications. You write the agents, tools and tasks; 10xGraph runs them behind an API server with authentication, role-based access, tenant isolation, durable state in Postgres and Redis, background jobs, metrics and tracing, and generates Docker and Kubernetes deploy files. MIT licensed, by 10xScale. Formerly Agentflow.
@@ -305,6 +306,14 @@ For bigger changes, start a thread in [Discussions](https://github.com/10xGraph/
 ## Security
 
 Found a vulnerability? Do not open a public issue. Follow the process in [SECURITY.md](https://github.com/10xGraph/10xGraph/blob/main/SECURITY.md).
+
+### Verify a release
+
+Releases are built and published from GitHub Actions with PyPI trusted publishing, with no stored upload token. Each wheel and sdist carries a signed build provenance attestation (shown on PyPI as verified details), and each [GitHub release](https://github.com/10xGraph/10xGraph/releases) includes an SPDX SBOM of what `pip install 10xgraph` brings in. To check a downloaded file:
+
+```bash
+gh attestation verify 10xgraph-<version>-py3-none-any.whl --repo 10xGraph/10xGraph
+```
 
 ---
 
