@@ -1,7 +1,7 @@
 [project]
 name = "10xgraph"
-version = "1.0.0"
-description = "Core library of 10xGraph (formerly Agentflow), open-source self-hosted infrastructure for AI applications: graph engine, durable Postgres and Redis state with tenant columns, pgvector memory, replay-safe tools, MCP, tracing and evals. Pair with 10xgraph-api for the API server. MIT, any model."
+version = "1.1.0rc1"
+description = "Core library of 10xGraph, open-source self-hosted infrastructure for AI applications: graph engine, durable Postgres and Redis state with tenant columns, pgvector memory, replay-safe tools, MCP, tracing and evals. Pair with 10xgraph-api for the API server. MIT, any model."
 readme = "README.md"
 keywords = [
     "agent",
@@ -50,7 +50,8 @@ keywords = [
     "10xgraph",
     "agentflow",
 ]
-license = {file = "LICENSE"}
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.12"
 dependencies = [
     # injectq is the DI backbone and is pre-1.0, so it makes no stability promise:
@@ -78,13 +79,14 @@ classifiers = [
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
     "Programming Language :: Python :: 3.15",
-    "License :: OSI Approved :: MIT License",
     "Operating System :: OS Independent",
     "Intended Audience :: Developers",
     # 1.0: the public API is stable under the deprecation policy in CHANGELOG.md.
     "Development Status :: 5 - Production/Stable",
     "Topic :: Software Development :: Libraries :: Application Frameworks",
     "Topic :: Software Development :: Libraries :: Python Modules",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Typing :: Typed",
 ]
 
 
@@ -97,7 +99,7 @@ Changelog = "https://github.com/10xGraph/10xGraph/blob/main/CHANGELOG.md"
 
 
 [build-system]
-requires = ["setuptools", "wheel"]
+requires = ["setuptools>=77.0", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project.optional-dependencies]

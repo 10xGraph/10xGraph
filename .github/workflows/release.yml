@@ -1,37 +1,54 @@
 name: Release
 
-# Triggered when a version tag is pushed, e.g.:
-#   git tag v0.7.5.0 && git push origin v0.7.5.0
+# Nothing here runs on a merge to main.
+#
+# Real release: push a version tag that matches pyproject.toml, for example
+#   git tag v1.1.0rc1 && git push origin v1.1.0rc1
+# The build runs, then "publish-pypi" waits for approval in the `pypi` environment. After it
+# publishes, "github-release" creates the GitHub release (a pre-release for an rc tag).
+#
+# Dry run: Actions > Release > Run workflow. It builds and publishes to TestPyPI only (after
+# approval in the `testpypi` environment). It never touches PyPI or GitHub releases.
 on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
 
-permissions:
-  contents: read
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  # 1. Build the sdist + wheel and verify the tag matches pyproject version.
   build:
+    name: Build, SBOM and provenance
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # build provenance attestation
+      attestations: write # build provenance attestation
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v7
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@v3
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          version: "latest"
+          persist-credentials: false
 
-      - name: Set up Python
-        uses: actions/setup-python@v4
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
-          python-version: "3.13"
+          enable-cache: false
 
-      - name: Verify tag matches pyproject version
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version-file: .python-version
+
+      - name: Check the tag matches the pyproject.toml version
+        if: github.event_name == 'push'
+        env:
+          REF_NAME: ${{ github.ref_name }}
         run: |
-          TAG="${GITHUB_REF_NAME#v}"
-          PKG=$(uv version --short 2>/dev/null || python -c "import tomllib;print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")
+          TAG="${REF_NAME#v}"
+          PKG=$(python -c "import tomllib;print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")
           echo "Tag version:     $TAG"
           echo "Package version: $PKG"
           if [ "$TAG" != "$PKG" ]; then
@@ -40,35 +57,118 @@ jobs:
           fi
 
       - name: Build sdist and wheel
-        run: uv build
+        run: |
+          SOURCE_DATE_EPOCH=$(git log -1 --pretty=%ct) uv build
 
       - name: Check distribution metadata
         run: uvx twine check dist/*
 
-      - name: Upload build artifacts
-        uses: actions/upload-artifact@v4
+      # The SBOM lists what a plain `pip install 10xgraph` brings in: the wheel is installed in a
+      # clean environment and that environment is scanned.
+      - name: Install the wheel for the SBOM
+        run: |
+          uv venv "$RUNNER_TEMP/sbom-env"
+          uv pip install --python "$RUNNER_TEMP/sbom-env" dist/*.whl
+
+      - name: Generate the SBOM
+        uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+        with:
+          path: ${{ runner.temp }}/sbom-env
+          format: spdx-json
+          output-file: dist-sbom/10xgraph.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/*
+
+      - name: Upload the build
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: dist
-          path: dist/
+          path: |
+            dist/
+            dist-sbom/
+          if-no-files-found: error
+          retention-days: 14
 
-  # 2. Create the GitHub Release with auto-generated notes and attach artifacts.
-  #    PyPI publishing is handled manually (see Makefile: `make publish`).
-  github-release:
+  publish-pypi:
+    name: Publish to PyPI
+    if: github.event_name == 'push'
     needs: build
     runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/10xgraph/
     permissions:
-      contents: write  # required to create a release
+      id-token: write # trusted publishing and PyPI attestations
     steps:
-      - name: Download build artifacts
-        uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: dist
-          path: dist/
+          path: build-output/
 
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
+      - name: Publish
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
-          generate_release_notes: true
-          prerelease: ${{ contains(github.ref_name, 'rc') }}
-          files: dist/*
-          fail_on_unmatched_files: true
+          packages-dir: build-output/dist/
+          attestations: true
+
+  publish-testpypi:
+    name: Publish to TestPyPI (dry run)
+    if: github.event_name == 'workflow_dispatch'
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: testpypi
+      url: https://test.pypi.org/project/10xgraph/
+    permissions:
+      id-token: write # trusted publishing and attestations
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: dist
+          path: build-output/
+
+      - name: Publish
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: build-output/dist/
+          repository-url: https://test.pypi.org/legacy/
+          attestations: true
+          skip-existing: true
+
+  github-release:
+    name: GitHub release
+    needs: publish-pypi
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # create the release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: dist
+          path: build-output/
+
+      # RELEASE_NOTES.md is the release text; GitHub appends the merged-PR list below it.
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          PRERELEASE=""
+          case "$TAG" in *rc[0-9]*|*a[0-9]*|*b[0-9]*) PRERELEASE="--prerelease" ;; esac
+          gh release create "$TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "$TAG" \
+            --notes-file RELEASE_NOTES.md \
+            --generate-notes \
+            --verify-tag \
+            $PRERELEASE \
+            build-output/dist/* build-output/dist-sbom/*

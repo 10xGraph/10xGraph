@@ -35,7 +35,7 @@ From `1.0.0` on, `10xgraph`, `10xgraph-api` and `10xgraph-client` are versioned 
 
 ---
 
-## [1.1.0] - Unreleased
+## [1.1.0rc1] - 2026-11-30
 
 ### Added
 
