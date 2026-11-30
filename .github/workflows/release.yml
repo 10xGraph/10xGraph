@@ -1,19 +1,17 @@
 name: Release
 
-# Nothing here runs on a merge to main.
+# Runs only when a version tag is pushed. Nothing here runs on a merge to main, and there is no
+# manual trigger.
 #
-# Real release: push a version tag that matches pyproject.toml, for example
+# Release: push a tag that matches pyproject.toml, for example
 #   git tag v1.1.0rc1 && git push origin v1.1.0rc1
-# The build runs, then "publish-pypi" waits for approval in the `pypi` environment. After it
-# publishes, "github-release" creates the GitHub release (a pre-release for an rc tag).
-#
-# Dry run: Actions > Release > Run workflow. It builds and publishes to TestPyPI only (after
-# approval in the `testpypi` environment). It never touches PyPI or GitHub releases.
+# The build runs, then "publish-pypi" waits for approval in the `pypi` environment (only its
+# required reviewers can approve). After it publishes, "github-release" creates the GitHub
+# release (a pre-release for an rc tag).
 on:
   push:
     tags:
       - "v*"
-  workflow_dispatch:
 
 permissions: {}
 
@@ -43,7 +41,6 @@ jobs:
           python-version-file: .python-version
 
       - name: Check the tag matches the pyproject.toml version
-        if: github.event_name == 'push'
         env:
           REF_NAME: ${{ github.ref_name }}
         run: |
@@ -96,7 +93,6 @@ jobs:
 
   publish-pypi:
     name: Publish to PyPI
-    if: github.event_name == 'push'
     needs: build
     runs-on: ubuntu-latest
     environment:
@@ -115,30 +111,6 @@ jobs:
         with:
           packages-dir: build-output/dist/
           attestations: true
-
-  publish-testpypi:
-    name: Publish to TestPyPI (dry run)
-    if: github.event_name == 'workflow_dispatch'
-    needs: build
-    runs-on: ubuntu-latest
-    environment:
-      name: testpypi
-      url: https://test.pypi.org/project/10xgraph/
-    permissions:
-      id-token: write # trusted publishing and attestations
-    steps:
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: dist
-          path: build-output/
-
-      - name: Publish
-        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
-        with:
-          packages-dir: build-output/dist/
-          repository-url: https://test.pypi.org/legacy/
-          attestations: true
-          skip-existing: true
 
   github-release:
     name: GitHub release
