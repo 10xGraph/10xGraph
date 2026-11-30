@@ -71,6 +71,11 @@ _Replacement = str | Callable[[re.Match[str]], str]
 # only the value. ``Bearer`` is handled before the generic key=value rule so an
 # Authorization header keeps its scheme instead of being double-redacted.
 _SECRET_SUBS: list[tuple[re.Pattern[str], _Replacement]] = [
+    # Password in URL userinfo (DSNs): postgresql://app:pw@db, redis://:pw@host
+    (
+        re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://[^:/@\s]*:)([^@\s/]+)@"),
+        lambda m: f"{m.group(1)}{_REDACTED}@",
+    ),
     # OpenAI-style secret keys: sk-... and sk-proj-...
     (re.compile(r"sk-(?:proj-)?[A-Za-z0-9_-]{16,}"), _REDACTED),
     # Google API keys
@@ -107,7 +112,8 @@ def mask_secrets(text: str) -> str:
     """Redact common credential formats from a string.
 
     Masks OpenAI/Google/GitHub/Slack/AWS keys, ``Bearer`` tokens,
-    ``key=value`` secrets, and signed-URL credential query parameters. Returns
+    ``key=value`` secrets, URL userinfo passwords (``scheme://user:***@host``)
+    and signed-URL credential query parameters. Returns
     the input unchanged when it contains nothing that looks like a secret.
 
     This is a heuristic. It will not catch every possible secret and may
@@ -120,8 +126,16 @@ def mask_secrets(text: str) -> str:
     return text
 
 
+_EXC_FORMATTER = logging.Formatter()
+
+
 class SecretRedactionFilter(logging.Filter):
-    """Logging filter that redacts secrets from a record's formatted message.
+    """Logging filter that redacts secrets from a record's formatted message and traceback.
+
+    The traceback of ``exc_info`` is formatted into ``record.exc_text`` and masked;
+    When it holds a secret, the masked text is stored there: ``logging.Formatter`` reuses a
+    set ``exc_text``, so the handler prints the masked one. A formatter that formats
+    ``exc_info`` itself (ignoring ``exc_text``) is not covered.
 
     Add it to a *handler* to cover every logger that propagates to that handler::
 
@@ -141,6 +155,15 @@ class SecretRedactionFilter(logging.Filter):
         if redacted != message:
             record.msg = redacted
             record.args = ()
+        exc_text = record.exc_text
+        if record.exc_info and not exc_text:
+            exc_text = _EXC_FORMATTER.formatException(record.exc_info)
+        # Set only when something was masked, so a formatter's own formatException still
+        # runs for tracebacks with nothing to hide.
+        if exc_text and mask_secrets(exc_text) != exc_text:
+            record.exc_text = mask_secrets(exc_text)
+        if record.stack_info:
+            record.stack_info = mask_secrets(record.stack_info)
         return True
 
 

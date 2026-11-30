@@ -21,6 +21,7 @@ from tenxgraph.core.state.message_block import (
     TextBlock,
     ToolCallBlock,
 )
+from tenxgraph.utils.log_safety import log_safe
 
 from .base_converter import BaseConverter, mark_stop_issue
 from .openai_responses_converter import OpenAIResponsesConverter, is_responses_api_response
@@ -80,7 +81,12 @@ class OpenAIConverter(BaseConverter):
 
         choice = response.choices[0] if response.choices else None
         if not choice:
-            logger.warning("OpenAI response has no choices: %s", response)
+            logger.warning(
+                "OpenAI response has no choices (id=%s, model=%s)",
+                getattr(response, "id", None),
+                getattr(response, "model", None),
+            )
+            logger.debug("OpenAI response: %s", log_safe(response, 2000))
             return self._build_empty_response_message(response, usages)
 
         message = choice.message

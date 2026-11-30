@@ -31,6 +31,7 @@ from tenxgraph.core.state.message_block import (
     ToolCallBlock,
     VideoBlock,
 )
+from tenxgraph.utils.log_safety import log_safe
 
 from .base_converter import BaseConverter, mark_stop_issue
 from .reasoning_utils import order_blocks
@@ -95,7 +96,12 @@ class GoogleGenAIConverter(BaseConverter):
         # Extract candidates (Google GenAI can return multiple candidates)
         candidates = response.candidates or []
         if not candidates:
-            logger.warning("Google GenAI response has no candidates: %s", response)
+            feedback = getattr(response, "prompt_feedback", None)
+            logger.warning(
+                "Google GenAI response has no candidates (block_reason=%s)",
+                getattr(feedback, "block_reason", None),
+            )
+            logger.debug("Google GenAI response: %s", log_safe(response, 2000))
             # Return empty message if no candidates
             return self._create_empty_message()
 
@@ -109,7 +115,11 @@ class GoogleGenAIConverter(BaseConverter):
         # Extract parts from content
         parts = (content.parts or []) if content else []
         if parts is None:
-            logger.warning("Google GenAI response content has no parts: %s", response)
+            logger.warning(
+                "Google GenAI response content has no parts (finish_reason=%s)",
+                getattr(candidate, "finish_reason", None),
+            )
+            logger.debug("Google GenAI response: %s", log_safe(response, 2000))
 
         blocks, tools_calls, _ = self._process_parts(parts)
 

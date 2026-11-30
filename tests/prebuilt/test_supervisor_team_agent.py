@@ -556,3 +556,12 @@ def test_finish_matched_as_whole_word_only():
     """A worker named FINISHER must not end the team (G-82)."""
     assert _resolve_decision("FINISHER", ["FINISHER"], 0) == "FINISHER"
     assert _resolve_decision("FINISH", ["FINISHER"], 0) == END
+
+
+def test_unmatched_supervisor_reply_is_not_logged_at_warning(caplog):
+    raw = "I think bob@corp.com should be emailed"
+    with caplog.at_level("DEBUG", logger="tenxgraph.prebuilt.supervisor_team"):
+        assert _resolve_decision(raw, ["RESEARCHER"], 1) == END
+    warnings = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+    assert warnings and all("bob@corp.com" not in m for m in warnings)
+    assert f"({len(raw)} chars)" in warnings[0]
