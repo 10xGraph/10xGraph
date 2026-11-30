@@ -64,6 +64,7 @@ jobs:
       # clean environment and that environment is scanned.
       - name: Install the wheel for the SBOM
         run: |
+          mkdir -p dist-sbom
           uv venv "$RUNNER_TEMP/sbom-env"
           uv pip install --python "$RUNNER_TEMP/sbom-env" dist/*.whl
 
