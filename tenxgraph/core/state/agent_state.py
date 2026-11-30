@@ -76,9 +76,7 @@ class AgentState(BaseModel):
         Returns:
             bool: True if running, False otherwise.
         """
-        running = self.execution_meta.is_running()
-        logger.debug("State is_running: %s", running)
-        return running
+        return self.execution_meta.is_running()
 
     def is_interrupted(self) -> bool:
         """
@@ -87,17 +85,13 @@ class AgentState(BaseModel):
         Returns:
             bool: True if interrupted, False otherwise.
         """
-        interrupted = self.execution_meta.is_interrupted()
-        logger.debug("State is_interrupted: %s", interrupted)
-        return interrupted
+        return self.execution_meta.is_interrupted()
 
     def advance_step(self) -> None:
         """
         Advance the execution step in the metadata.
         """
-        old_step = self.execution_meta.step
         self.execution_meta.advance_step()
-        logger.debug("Advanced step from %d to %d", old_step, self.execution_meta.step)
 
     def set_current_node(self, node: str) -> None:
         """
@@ -106,15 +100,12 @@ class AgentState(BaseModel):
         Args:
             node (str): Node to set as current.
         """
-        old_node = self.execution_meta.current_node
         self.execution_meta.set_current_node(node)
-        logger.debug("Changed current node from '%s' to '%s'", old_node, node)
 
     def complete(self) -> None:
         """
         Mark the agent state as completed.
         """
-        logger.info("Marking state as completed")
         self.execution_meta.complete()
 
     def error(self, error_msg: str) -> None:
@@ -124,7 +115,6 @@ class AgentState(BaseModel):
         Args:
             error_msg (str): Error message to record.
         """
-        logger.error("Setting state error: %s", error_msg)
         self.execution_meta.error(error_msg)
 
     def is_stopped_requested(self) -> bool:
@@ -134,9 +124,7 @@ class AgentState(BaseModel):
         Returns:
             bool: True if stop requested, False otherwise.
         """
-        stopped = self.execution_meta.is_stopped_requested()
-        logger.debug("State is_stopped_requested: %s", stopped)
-        return stopped
+        return self.execution_meta.is_stopped_requested()
 
 
 def copy_state[StateT: AgentState](state: StateT) -> StateT:

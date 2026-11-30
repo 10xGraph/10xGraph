@@ -106,7 +106,7 @@ class ModelResponseConverter:
                 logger.debug("Using AnthropicConverter for response conversion")
 
             else:
-                logger.error(f"Unsupported converter: {converter}")
+                logger.error("Unsupported converter: %s", converter)
                 raise ValueError(
                     f"Unsupported converter: {converter}. "
                     "Supported: 'openai', 'openai_responses', 'google', 'anthropic'"
@@ -114,9 +114,9 @@ class ModelResponseConverter:
 
         elif isinstance(converter, BaseConverter):
             self.converter = converter
-            logger.debug(f"Using custom converter: {type(converter).__name__}")
+            logger.debug("Using custom converter: %s", type(converter).__name__)
         else:
-            logger.error(f"Unsupported converter: {converter}")
+            logger.error("Unsupported converter: %s", converter)
             raise ValueError(f"Unsupported converter: {converter}")
 
     @staticmethod

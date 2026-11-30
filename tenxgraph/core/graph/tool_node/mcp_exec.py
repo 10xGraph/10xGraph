@@ -7,6 +7,7 @@ import contextlib
 import inspect
 import json
 import logging
+import time
 import typing as t
 
 from pydantic import BaseModel
@@ -24,6 +25,7 @@ from tenxgraph.runtime.publisher.publish import publish_event
 from tenxgraph.runtime.publisher.trace_context import tool_span, use_trace_span
 from tenxgraph.utils import CallbackContext, CallbackManager, InvocationType
 from tenxgraph.utils.interrupt import activate as activate_interrupts
+from tenxgraph.utils.log_safety import log_safe
 
 from ._helpers import (
     _normalize_resource_uri,
@@ -183,7 +185,9 @@ class MCPMixin:
                     )
                 ]
             except Exception as e:
-                logger.exception("Serialization failure: %s", e)
+                logger.warning(
+                    "Dropped an MCP result block that failed to serialize: %s", e, exc_info=True
+                )
                 continue
 
         return [
@@ -215,14 +219,26 @@ class MCPMixin:
         cached = getattr(self, "_mcp_tools_cache", None)
         if cached is not None and not refresh:
             return cached
+        started = time.perf_counter()
         try:
             # No ping first: list_tools fails on its own when the server is down, and MCP
             # protocol 2026-07-28 (fastmcp 4.x default) has no ping method.
             async with self._mcp_session(config):
                 server_tools = list(await self._client.list_tools())
         except Exception as e:
-            logger.exception("Failed to fetch MCP tools: %s", e)
+            logger.warning(
+                "Failed to fetch MCP tools after %.0fms (%s): %s; the model gets none from MCP",
+                (time.perf_counter() - started) * 1000.0,
+                type(e).__name__,
+                e,
+                exc_info=True,
+            )
             return None
+        logger.debug(
+            "MCP tool list fetched: %d tool(s) in %.0fms",
+            len(server_tools),
+            (time.perf_counter() - started) * 1000.0,
+        )
         if getattr(self, "_mcp_cache_tools", False):
             self._mcp_tools_cache = server_tools
         return server_tools
@@ -389,6 +405,7 @@ class MCPMixin:
             # No ping first: call_tool fails on its own when the server is down (handled
             # below), and MCP protocol 2026-07-28 (fastmcp 4.x default) has no ping method.
             server_name = self._mcp_server_name(name)
+            logger.debug("MCP call start: tool=%s, server=%s", log_safe(name), server_name)
             async with self._mcp_session(config, server_name, tool_call_id):
                 call_kwargs: dict[str, t.Any] = {}
                 if self._pass_user_info_to_mcp:
@@ -408,7 +425,13 @@ class MCPMixin:
                                 "call_tool accepts meta; user info was not sent."
                             )
 
+                mcp_started = time.perf_counter()
                 res: t.Any = await self._client.call_tool(server_name, input_data, **call_kwargs)
+                logger.debug(
+                    "MCP call end: tool=%s, duration=%.0fms",
+                    log_safe(name),
+                    (time.perf_counter() - mcp_started) * 1000.0,
+                )
 
                 final_res = self._serialize_result(tool_call_id, res, name)
 

@@ -52,11 +52,13 @@ async def _publish_event_task(
                     await asyncio.wait_for(publisher.publish(event), timeout=timeout)
                 else:
                     await publisher.publish(event)
-            logger.debug("Published event: %s", event)
+            logger.debug(
+                "Published %s/%s via %s", event.event, event.event_type, type(publisher).__name__
+            )
         except TimeoutError:
-            logger.error("Publishing event timed out after %ss; event dropped", timeout)
+            logger.warning("Publishing event timed out after %ss; event dropped", timeout)
         except Exception as e:
-            logger.error("Failed to publish event: %s", e)
+            logger.warning("Failed to publish event (dropped): %s", e)
 
 
 # Default size above which an event's ``data["state"]`` is replaced by a bounded summary.
@@ -174,7 +176,7 @@ async def flush_buffered(publisher: BasePublisher | None, *, stop: bool = False)
             try:
                 await (leaf.stop_buffer() if stop else leaf.flush())
             except Exception as e:
-                logger.error("Flushing %s failed: %s", type(leaf).__name__, e)
+                logger.warning("Flushing %s failed: %s", type(leaf).__name__, e)
 
 
 def _plain(value: Any) -> Any:
@@ -235,7 +237,7 @@ def _deliver(
             else:
                 background.append(publisher)
         except Exception as e:
-            logger.error("Failed to publish event: %s", e)
+            logger.warning("Failed to publish event (dropped): %s", e)
     if background:
         target = background[0] if len(background) == 1 else CompositePublisher(background)
         task_manager.create_task(_publish_event_task(event, target))

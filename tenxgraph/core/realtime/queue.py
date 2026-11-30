@@ -21,7 +21,7 @@ from typing import Literal
 from tenxgraph.core.realtime.base import INPUT_SAMPLE_RATE
 
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("tenxgraph.realtime")
 
 LiveInputKind = Literal["audio", "text", "image", "activity_start", "activity_end", "close"]
 

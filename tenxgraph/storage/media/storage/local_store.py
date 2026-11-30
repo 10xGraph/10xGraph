@@ -101,7 +101,9 @@ class LocalFileMediaStore(BaseMediaStore):
         if not file_path.exists():
             raise KeyError(f"Media file missing for key: {storage_key}")
 
-        return file_path.read_bytes(), mime
+        data = file_path.read_bytes()
+        logger.debug("Retrieved %d bytes (%s) for key %s", len(data), mime, storage_key)
+        return data, mime
 
     async def iter_bytes(
         self, storage_key: str, chunk_size: int = 1024 * 1024
@@ -239,7 +241,7 @@ class LocalFileMediaStore(BaseMediaStore):
             except OSError:
                 continue
         if removed:
-            logger.info("Swept %d orphan media files", removed)
+            logger.debug("Swept %d orphan media files", removed)
         return removed
 
     def _is_orphan(self, path: Path) -> bool:

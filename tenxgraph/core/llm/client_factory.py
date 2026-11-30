@@ -188,7 +188,7 @@ def detect_provider(model: str, use_vertex_ai: bool = False) -> str:
     if lower.startswith(("gpt-", "o1-", "o3-", "o4-")):
         return "openai"
 
-    logger.info(
+    logger.warning(
         "Could not auto-detect provider for model '%s'. Defaulting to 'openai'.",
         model,
     )
@@ -340,7 +340,7 @@ def build_google_client(
                 "(no project was passed). Credentials come from Application Default "
                 "Credentials."
             )
-        logger.info(
+        logger.debug(
             "Creating Google GenAI client (Vertex AI, project=%s, location=%s)",
             project,
             location,
@@ -355,7 +355,7 @@ def build_google_client(
             "GEMINI_API_KEY or GOOGLE_API_KEY environment variable must be set "
             "for the Google provider."
         )
-    logger.info("Creating Google GenAI client (API key)")
+    logger.debug("Creating Google GenAI client (API key)")
     # google-genai 3.x defaults the Developer API to "v1", which rejects function calling
     # (400 "Function calling is not enabled for api version v1"). Pin "v1beta", the 2.x
     # default, unless GOOGLE_GENAI_API_VERSION picks one.
@@ -389,7 +389,7 @@ def _create_openai_client(
     # Bound the request unless the caller opted into their own timeout.
     client_kwargs.setdefault("timeout", get_default_llm_timeout())
     if base_url:
-        logger.info("Creating OpenAI client with custom base_url: %s", redact_url(base_url))
+        logger.debug("Creating OpenAI client with custom base_url: %s", redact_url(base_url))
         return AsyncOpenAI(api_key=resolved_key, base_url=base_url, **client_kwargs)
 
     return AsyncOpenAI(api_key=resolved_key, **client_kwargs)
@@ -466,7 +466,7 @@ def _create_anthropic_client(
         client_kwargs.setdefault("timeout", get_default_llm_timeout())
         if base_url:
             client_kwargs["base_url"] = base_url
-        logger.info("Creating Anthropic client (Vertex AI)")
+        logger.debug("Creating Anthropic client (Vertex AI)")
         _sdk_traces_off(AsyncAnthropicVertex, client_kwargs)
         return AsyncAnthropicVertex(**client_kwargs)
 
@@ -488,7 +488,7 @@ def _create_anthropic_client(
             client_kwargs["api_key"] = api_key
         if base_url:
             client_kwargs["base_url"] = base_url
-        logger.info("Creating Anthropic client (Bedrock Mantle)")
+        logger.debug("Creating Anthropic client (Bedrock Mantle)")
         _sdk_traces_off(AsyncAnthropicBedrockMantle, client_kwargs)
         return AsyncAnthropicBedrockMantle(**client_kwargs)
 
@@ -505,7 +505,7 @@ def _create_anthropic_client(
         # Not fatal: the SDK also resolves ANTHROPIC_AUTH_TOKEN, an `ant auth
         # login` profile, or Workload Identity Federation. An unset API key does
         # not mean there are no credentials.
-        logger.info(
+        logger.debug(
             "ANTHROPIC_API_KEY not set. Falling back to the SDK's own credential "
             "resolution (ANTHROPIC_AUTH_TOKEN, auth profile, or federation)."
         )
@@ -515,7 +515,7 @@ def _create_anthropic_client(
     if resolved_key:
         client_kwargs["api_key"] = resolved_key
     if base_url:
-        logger.info("Creating Anthropic client with custom base_url: %s", redact_url(base_url))
+        logger.debug("Creating Anthropic client with custom base_url: %s", redact_url(base_url))
         client_kwargs["base_url"] = base_url
 
     _sdk_traces_off(AsyncAnthropic, client_kwargs)

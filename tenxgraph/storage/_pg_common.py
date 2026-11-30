@@ -80,7 +80,7 @@ async def retry_on_connection_error(
             return await operation()
         except errors as e:
             if attempt == max_retries - 1:
-                logger.error(
+                logger.warning(
                     "%s failed after %d attempts: %s", owner, max_retries, describe_error(e)
                 )
                 raise

@@ -145,7 +145,7 @@ class _PgMessagesMixin(PgHostBase):
             logger.debug("Stored %d messages for thread_id=%s", len(messages), thread_id)
 
         except Exception as e:
-            logger.error(
+            logger.debug(
                 "Failed to store messages for thread_id=%s: %s", thread_id, describe_error(e)
             )
             raise
@@ -196,7 +196,7 @@ class _PgMessagesMixin(PgHostBase):
             return self._row_to_message(row)
 
         except Exception as e:
-            logger.error("Failed to retrieve message_id=%s: %s", message_id, describe_error(e))
+            logger.debug("Failed to retrieve message_id=%s: %s", message_id, describe_error(e))
             raise
 
     async def alist_messages(
@@ -278,7 +278,7 @@ class _PgMessagesMixin(PgHostBase):
             return messages
 
         except Exception as e:
-            logger.error(
+            logger.debug(
                 "Failed to list messages for thread_id=%s: %s", thread_id, describe_error(e)
             )
             raise
@@ -388,7 +388,7 @@ class _PgMessagesMixin(PgHostBase):
             return deleted
 
         except Exception as e:
-            logger.error("Failed to delete message_id=%s: %s", message_id, describe_error(e))
+            logger.debug("Failed to delete message_id=%s: %s", message_id, describe_error(e))
             raise
 
     async def aupdate_message_metadata(
@@ -440,7 +440,7 @@ class _PgMessagesMixin(PgHostBase):
             return self._row_to_message(row) if row else None
 
         except Exception as e:
-            logger.error(
+            logger.debug(
                 "Failed to update metadata of message_id=%s: %s", message_id, describe_error(e)
             )
             raise

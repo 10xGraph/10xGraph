@@ -233,7 +233,7 @@ def _make_handoff_node(
                 continue
             answer.metadata.setdefault("node_name", node_name)
             answers.append(answer)
-        logger.info("Swarm handoff: %s -> %s", node_name, target)
+        logger.debug("Swarm handoff: %s -> %s", node_name, target)
         return answers
 
     _handoff.__name__ = "handoff"
@@ -249,6 +249,7 @@ def _make_handoff_route(allowed_targets: list[str]) -> Callable[[AgentState], st
         if index is None:
             return END
         found = _find_member_handoff(state.context[index], allowed_by_upper)
+        logger.debug("Handoff route: %s", found[1] if found else "no valid target, ending")
         return found[1] if found else END
 
     return _route

@@ -71,7 +71,7 @@ if TYPE_CHECKING:
     from tenxgraph.core.state import BaseContextManager
     from tenxgraph.storage.checkpointer import BaseCheckpointer
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("tenxgraph.realtime")
 
 
 def _narrowed_tags(base: list[str] | None, requested: Any) -> list[str] | None:
@@ -284,6 +284,9 @@ class LiveAgent(AgentSkillsMixin, AgentMemoryMixin, BaseAgent):
             self._session_checkpointer = checkpointer
             await client.connect(rt, resume_handle=handle)
             connected = True
+            logger.info(
+                "realtime session opened (provider connected, resumed=%s)", handle is not None
+            )
             # Only reseed when the provider did NOT restore context from a handle; otherwise
             # the model would receive the whole conversation twice (handle restore + reseed).
             await self._maybe_reseed(
@@ -315,6 +318,7 @@ class LiveAgent(AgentSkillsMixin, AgentMemoryMixin, BaseAgent):
                         if not turn_active and event.type in _TURN_CONTENT_TYPES:
                             turn_index += 1
                             turn_active = True
+                            logger.debug("realtime turn %d started (%s)", turn_index, event.type)
                             state = await self._fire_turn_start(
                                 callback_manager, config, state, turn_index
                             )
@@ -327,6 +331,7 @@ class LiveAgent(AgentSkillsMixin, AgentMemoryMixin, BaseAgent):
                                 callback_manager, config, state, turn_index
                             )
                             turn_active = False
+                            logger.debug("realtime turn %d ended (%s)", turn_index, event.type)
                         if event.type == "go_away":
                             reconnect = True
                             forced = True
@@ -359,10 +364,12 @@ class LiveAgent(AgentSkillsMixin, AgentMemoryMixin, BaseAgent):
                 state = await self._fire_turn_end(callback_manager, config, state, turn_index)
             session_open = False
             await self._fire_graph_end(callback_manager, config, state, turn_index)
+            logger.info("realtime session closed (turns=%d)", turn_index)
         except BaseException as exc:
             # The session's run.started needs a run-end event (it ends its trace span).
             if session_open:
                 if isinstance(exc, Exception):
+                    logger.error("realtime session failed: %s", type(exc).__name__)
                     data = {"error": type(exc).__name__}
                     self._publish_session(config, EventType.ERROR, "run.failed", state, data)
                 else:
@@ -685,6 +692,7 @@ class LiveAgent(AgentSkillsMixin, AgentMemoryMixin, BaseAgent):
         tool_node = self._resolve_tool_node()
         started = time.perf_counter()
         failed = True
+        logger.debug("realtime tool call '%s' (call %s) started", event.name, event.id)
         if tool_node is None:
             result: Any = {"error": f"no tools registered for '{event.name}'"}
         elif event.name not in self._session_tool_names:
@@ -699,6 +707,13 @@ class LiveAgent(AgentSkillsMixin, AgentMemoryMixin, BaseAgent):
                 tool_node, event, config, state, callback_manager
             )
         duration_ms = (time.perf_counter() - started) * 1000.0
+        logger.debug(
+            "realtime tool call '%s' (call %s) finished: %s in %.1f ms",
+            event.name,
+            event.id,
+            "error" if failed else "success",
+            duration_ms,
+        )
 
         # Socket stays open; feed the result back to the model. Hold _send_lock (and re-read
         # the live client inside it) so this send is serialized against the pump and any
@@ -789,7 +804,7 @@ class LiveAgent(AgentSkillsMixin, AgentMemoryMixin, BaseAgent):
         if checkpointer is not None and key:
             recorded = await ledger._get_recorded_tool_result(checkpointer, config, key)
             if recorded is not None:
-                logger.info(
+                logger.debug(
                     "realtime tool '%s' (call %s) replayed from ledger", event.name, event.id
                 )
                 return self._extract_tool_result(recorded), self._failed(recorded)
@@ -1004,6 +1019,7 @@ class LiveAgent(AgentSkillsMixin, AgentMemoryMixin, BaseAgent):
         :class:`ErrorEvent` is returned for the caller to surface before ending the session.
         """
         if forced:
+            logger.debug("realtime provider asked for a reconnect (go_away); reconnecting")
             with contextlib.suppress(Exception):
                 await self._reconnect(rt)
             return 0, None
@@ -1024,6 +1040,12 @@ class LiveAgent(AgentSkillsMixin, AgentMemoryMixin, BaseAgent):
             )
 
         delay = min(self._reconnect_base_delay * (2 ** (attempts - 1)), self._reconnect_max_delay)
+        logger.warning(
+            "realtime connection lost; reconnect attempt %d/%d in %.1f s",
+            attempts,
+            self._reconnect_max_attempts,
+            delay,
+        )
         await asyncio.sleep(delay)
         with contextlib.suppress(Exception):
             await self._reconnect(rt)
@@ -1038,11 +1060,14 @@ class LiveAgent(AgentSkillsMixin, AgentMemoryMixin, BaseAgent):
             client = self._client_factory()
             try:
                 await client.connect(rt, resume_handle=self._resume_handle)
-            except BaseException:
+            except BaseException as exc:
+                if isinstance(exc, Exception):
+                    logger.warning("realtime reconnect failed: %s", type(exc).__name__)
                 with contextlib.suppress(Exception):
                     await client.close()
                 raise
             self._active_client = client
+            logger.debug("realtime reconnected (resume handle=%s)", self._resume_handle is not None)
 
     # ------------------------------------------------------------------ #
     # Lifecycle hooks (session == graph run; turn == one model generation).

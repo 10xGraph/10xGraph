@@ -345,7 +345,11 @@ class QdrantHelpersMixin(BaseStore):
                             ),
                         ),
                     )
-                    logger.info(f"Created collection: {collection}")
+                    logger.info(
+                        "Created Qdrant collection %s (dims=%d)",
+                        collection,
+                        self.embedding.dimension,
+                    )
 
                 # Payload indexes for filterable fields, required for remote/cloud Qdrant where
                 # full scan is disabled. create_payload_index is idempotent, so this is safe for
@@ -375,11 +379,13 @@ class QdrantHelpersMixin(BaseStore):
                             field_name,
                             collection,
                         )
-                logger.info(f"Ensured payload indexes for collection: {collection}")
+                logger.info("Ensured payload indexes for collection %s", collection)
 
                 self._collection_cache.add(collection)
             except Exception as e:
-                logger.error(f"Error ensuring collection {collection} exists: {describe_error(e)}")
+                logger.debug(
+                    "Error ensuring collection %s exists: %s", collection, describe_error(e)
+                )
                 raise
 
     def _prepare_content(self, content: str | Message) -> str:

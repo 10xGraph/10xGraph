@@ -44,7 +44,7 @@ from .handler_utils import (
     node_after,
 )
 from .node_runner import NodeResult
-from .utils import LastSave, calculate_token_usage
+from .utils import STOP_REASON, LastSave, calculate_token_usage
 
 
 logger = logging.getLogger("tenxgraph.graph")
@@ -124,9 +124,14 @@ class GraphEngine(GraphRunMixin):
         paused (``fire_interrupt``) and a cancelled one with ``run.stopped``
         (``finalize_cancelled_run``), so no ``run.completed`` follows them.
         """
-        logger.info("Starting graph run, streaming=%s", streaming)
-        start_time = time.time()
         input_data = input_data or {}
+        logger.info(
+            "Graph run started: thread_id=%s, streaming=%s, input_messages=%d",
+            config.get("thread_id"),
+            streaming,
+            len(input_data.get("messages") or []),
+        )
+        start_time = time.time()
         state = await self._load_state(input_data, config, default_state)
 
         # The state is for observability (the run's input on the trace); event publishers
@@ -157,9 +162,16 @@ class GraphEngine(GraphRunMixin):
                     yield chunk
             result.token_usage = calculate_token_usage(result.messages)
             result.time_taken = time.time() - start_time
-            logger.info("Graph run finished in %.2f seconds", result.time_taken)
 
             state = result.state
+            logger.info(
+                "Graph run ended: thread_id=%s, status=%s, steps=%d, last_node=%s, duration=%.2fs",
+                config.get("thread_id"),
+                _end_status(state),
+                state.execution_meta.step,
+                state.execution_meta.current_node,
+                result.time_taken,
+            )
             if not state.is_interrupted():
                 _set_run_end(event, EventType.END, "run.completed", result)
                 event.metadata.update({"time_taken": result.time_taken, **result.token_usage})
@@ -168,7 +180,25 @@ class GraphEngine(GraphRunMixin):
                 event.content_type = [ContentType.STATE, ContentType.MESSAGE]
                 publish_event(event)
             yield result
+        except asyncio.CancelledError:
+            logger.info(
+                "Graph run ended: thread_id=%s, status=cancelled, steps=%d, last_node=%s, "
+                "duration=%.2fs",
+                config.get("thread_id"),
+                result.state.execution_meta.step,
+                result.state.execution_meta.current_node,
+                time.time() - start_time,
+            )
+            raise
         except Exception as e:
+            logger.info(
+                "Graph run ended: thread_id=%s, status=failed, steps=%d, last_node=%s, "
+                "duration=%.2fs",
+                config.get("thread_id"),
+                result.state.execution_meta.step,
+                result.state.execution_meta.current_node,
+                time.time() - start_time,
+            )
             logger.exception("Graph execution failed: %s", e)
             _set_run_end(event, EventType.ERROR, "run.failed", result)
             event.metadata["time_taken"] = time.time() - start_time
@@ -263,6 +293,7 @@ class GraphEngine(GraphRunMixin):
             yield note("invoking_graph")
         try:
             while current_node != END and step < max_steps:
+                logger.debug("Step %d of %d: entering node '%s'", step, max_steps, current_node)
                 # The one remote stop read per step. It runs after the previous step's save, so
                 # a stop that arrived while that node ran or while it was saved is seen here.
                 if await check_stop_requested(
@@ -341,6 +372,11 @@ class GraphEngine(GraphRunMixin):
                     # results arrive. The placeholders go back to the caller, not the context.
                     # A cancel from here on keeps the position at this node.
                     done = None
+                    logger.debug(
+                        "Node '%s' returned %d client tool call(s); pausing the run",
+                        current_node,
+                        len(result.remote_calls),
+                    )
                     await interrupt_graph(
                         current_node,
                         state,
@@ -419,6 +455,9 @@ class GraphEngine(GraphRunMixin):
                 )
 
         except (asyncio.CancelledError, GeneratorExit):
+            logger.debug(
+                "Run cancelled or stream closed at node '%s' (step %d)", current_node, step
+            )
             # Cancelled mid-run (client gone, shutdown, timeout around the run) or the stream
             # closed by its consumer (GeneratorExit at a yield): save the thread as
             # INTERRUPTED so the next run can use it, then let it go on. Nothing is yielded
@@ -451,6 +490,13 @@ class GraphEngine(GraphRunMixin):
                 reason = client_error_text(e)
                 yield note("invoked_graph", StreamEvent.ERROR, state=state, reason=reason)
             raise
+
+
+def _end_status(state: AgentState) -> str:
+    """How a run that returned ended: ``completed``, ``stopped`` or ``interrupted``."""
+    if not state.is_interrupted():
+        return "completed"
+    return "stopped" if state.execution_meta.interrupt_reason == STOP_REASON else "interrupted"
 
 
 def _set_run_end(event: EventModel, event_type: EventType, name: str, result: RunResult) -> None:

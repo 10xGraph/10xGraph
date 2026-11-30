@@ -67,7 +67,6 @@ class GraphRunMixin:
         self, input_data: dict[str, Any], config: dict[str, Any], default_state: AgentState
     ) -> Any:
         """Load the thread's state, or start a new one from ``default_state``."""
-        logger.debug("Loading or creating state from input data")
         state = await load_or_create_state(input_data, config, default_state)
         logger.debug(
             "State loaded: interrupted=%s, current_node=%s, step=%d",
@@ -146,7 +145,7 @@ class GraphRunMixin:
             last_save=last_save,
         ):
             return False
-        logger.info("Graph execution interrupted before node '%s'", current_node)
+        logger.debug("Interrupt before node '%s': run paused, state saved", current_node)
         return True
 
     def _start_node_event(
@@ -208,7 +207,7 @@ class GraphRunMixin:
         This is control flow, not a failure: the run is marked stopped, saved and
         reported exactly as a stop seen between nodes.
         """
-        logger.info("Node '%s' cancelled by stop request; finalizing run", current_node)
+        logger.debug("Node '%s' cancelled by a stop request; finalizing the run", current_node)
         await check_stop_requested(state, current_node, messages, config, last_save=last_save)
 
     def _end_node_event(
@@ -292,7 +291,7 @@ class GraphRunMixin:
             last_save=last_save,
         ):
             return False, next_node
-        logger.info("Graph execution interrupted after node '%s'", current_node)
+        logger.debug("Interrupt after node '%s': run paused, state saved", current_node)
         if next_node is None:
             next_node = get_next_node(current_node, state, self.edges)
         state.set_current_node(next_node)
@@ -315,10 +314,9 @@ class GraphRunMixin:
         """
         if next_node is None:
             current_node = get_next_node(current_node, state, self.edges)
-            logger.debug("Next node determined by graph logic: '%s'", current_node)
         else:
+            logger.debug("Route '%s' -> '%s' chosen by the node (goto)", current_node, next_node)
             current_node = next_node
-            logger.debug("Next node determined by command: '%s'", current_node)
 
         # The node finished, so answers to its interrupt() calls are spent.
         clear_resume_values(state)
@@ -362,7 +360,12 @@ class GraphRunMixin:
     ) -> GraphRecursionError:
         """Park the state for the next turn and return the error to raise (the run loop
         publishes ``run.failed``)."""
-        logger.error(self.RECURSION_MESSAGE)
+        logger.warning(
+            "%s: step limit %d reached before node '%s'; the run fails",
+            self.RECURSION_MESSAGE,
+            max_steps,
+            current_node,
+        )
         state.error(self.RECURSION_MESSAGE)
         # The limit is spent for this turn. Park the state at the entry so the
         # next message starts a new turn instead of stopping at once.
@@ -394,11 +397,7 @@ class GraphRunMixin:
 
         Returns the final state and whether the context was trimmed.
         """
-        logger.info(
-            "Graph execution completed successfully at node '%s' after %d steps",
-            current_node,
-            step,
-        )
+        logger.debug("Graph reached END at node '%s' after %d steps", current_node, step)
         state.complete()
 
         # Fire on_graph_end hook before final state sync
@@ -436,7 +435,9 @@ class GraphRunMixin:
         Called from the loop's ``except`` block; the caller re-raises. Returns the state
         the hooks left.
         """
-        logger.exception("Graph execution failed: %s", error)
+        logger.debug(
+            "Run failed at node '%s' (step %d): saving the error state", current_node, step
+        )
         state.error(client_error_text(error))
         # Close tool calls the failed node never answered, so the saved history is valid.
         await close_unanswered_tool_calls(state, config, messages)

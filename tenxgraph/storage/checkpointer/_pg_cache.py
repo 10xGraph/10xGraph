@@ -4,6 +4,7 @@ import functools
 import json
 import logging
 import re
+import time
 from collections.abc import Awaitable, Callable
 from typing import Any
 from urllib.parse import quote, unquote
@@ -283,6 +284,7 @@ class _PgCacheMixin(PgHostBase):
         thread_id, user_id = self._validate_config(config)
 
         logger.debug("Getting cached state for thread_id=%s, user_id=%s", thread_id, user_id)
+        started = time.perf_counter()
 
         # With tenant columns the key is the thread's identity, so the scoped durable read (the
         # thread row and its current state version) comes first. Built outside the try below:
@@ -324,7 +326,11 @@ class _PgCacheMixin(PgHostBase):
                     )
                     await self._invalidate_state_cache(thread_id, user_id, config=config)
                 else:
-                    logger.debug("Cache hit for thread_id=%s", thread_id)
+                    logger.debug(
+                        "State loaded from cache for thread_id=%s in %.1f ms",
+                        thread_id,
+                        (time.perf_counter() - started) * 1000,
+                    )
                     if version is not None:
                         config[STATE_VERSION_CONFIG_KEY] = int(version)
                     return self._deserialize_state_payload(data, thread_id)

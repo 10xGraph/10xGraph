@@ -486,6 +486,15 @@ class PgCheckpointer(
                     self._pg_pool = await self._create_pg_pool(
                         config["pg_pool"], config["postgres_dsn"], config["pool_config"]
                     )
+                    sizes = {**DEFAULT_POOL_CONFIG, **config["pool_config"]}
+                    logger.info(
+                        "PgCheckpointer connected: schema=%s pool=%s cache_ttl=%ss "
+                        "redis_breaker_cooldown=%ss",
+                        self.schema,
+                        f"{sizes.get('min_size', 10)}-{sizes.get('max_size', 10)}",
+                        self.cache_ttl,
+                        self._redis_breaker.cooldown if self._redis_breaker else 0,
+                    )
         return self._pg_pool
 
     ###########################
@@ -526,7 +535,7 @@ class PgCheckpointer(
         Returns:
             Any | None: None
         """
-        logger.info("Releasing PgCheckpointer resources")
+        logger.debug("Releasing PgCheckpointer resources")
 
         # Close each resource only if we created it. ``release_resources=True``
         # remains an explicit opt-in for callers who want us to close pools they
@@ -537,7 +546,7 @@ class PgCheckpointer(
         close_pg = self.release_resources or self._owns_pg_pool
 
         if not close_redis and not close_pg:
-            logger.info("No owned resources to release")
+            logger.debug("No owned resources to release")
             return
 
         errors = []
@@ -551,7 +560,7 @@ class PgCheckpointer(
                     await self.redis.close()
                 logger.debug("Redis connection closed")
             except Exception as e:
-                logger.error("Error closing Redis connection: %s", describe_error(e))
+                logger.warning("Error closing Redis connection: %s", describe_error(e))
                 errors.append(f"Redis: {describe_error(e)}")
 
         # Close PostgreSQL pool
@@ -561,12 +570,12 @@ class PgCheckpointer(
                     await self._pg_pool.close()
                 logger.debug("PostgreSQL pool closed")
             except Exception as e:
-                logger.error("Error closing PostgreSQL pool: %s", describe_error(e))
+                logger.warning("Error closing PostgreSQL pool: %s", describe_error(e))
                 errors.append(f"PostgreSQL: {describe_error(e)}")
 
         if errors:
             error_msg = f"Errors during resource cleanup: {'; '.join(errors)}"
-            logger.warning(error_msg)
+            logger.warning("%s", error_msg)
             # Don't raise - cleanup should be best effort
         else:
-            logger.info("All resources released successfully")
+            logger.info("PgCheckpointer resources released")

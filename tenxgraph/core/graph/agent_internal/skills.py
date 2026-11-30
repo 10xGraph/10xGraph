@@ -94,7 +94,7 @@ class AgentSkillsMixin:
             if catalog:
                 self._skill_catalog_prompt = {"role": "system", "content": catalog}
 
-        logger.info("Skills enabled (%s mode): %d skill(s) discovered", config.mode, len(registry))
+        logger.debug("Skills enabled (%s mode): %d skill(s) discovered", config.mode, len(registry))
 
     def _attach_skill_tools(self, tools: list[Callable], *, required: bool) -> bool:
         """Add *tools* to the agent's ToolNode. Returns False if there is none.
@@ -178,6 +178,7 @@ class AgentSkillsMixin:
                 registry, skill_name, config, can_read_files=self._skill_files_readable
             )
             if content:
+                logger.debug("Skill loaded (session mode): %s", skill_name)
                 effective_system_prompt.append({"role": "system", "content": content})
             else:
                 logger.warning("Session skill '%s' not found or empty", skill_name)
@@ -194,6 +195,7 @@ class AgentSkillsMixin:
                 registry, name, config, can_read_files=self._skill_files_readable
             )
             if content:
+                logger.debug("Skill loaded (on-demand): %s", name)
                 effective_system_prompt.append({"role": "system", "content": content})
 
         return effective_system_prompt

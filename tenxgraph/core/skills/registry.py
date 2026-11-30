@@ -67,7 +67,7 @@ class SkillsRegistry:
 
         self._skills[meta.name] = meta
         self._bodies.pop(meta.name, None)
-        logger.info("Registered skill: '%s'", meta.name)
+        logger.debug("Registered skill: '%s'", meta.name)
 
     def discover(self, skills_dirs: str | Path | list[str] | list[Path]) -> list[SkillMeta]:
         """Discover skills from one or more directories and register them.
@@ -101,6 +101,9 @@ class SkillsRegistry:
                 continue
             self.register(meta)
             registered.append(meta)
+        logger.debug(
+            "Skill discovery: %d registered, %d diagnostics", len(registered), len(diagnostics)
+        )
         return registered
 
     @property
@@ -127,7 +130,7 @@ class SkillsRegistry:
         if name in self._skills:
             del self._skills[name]
             self._bodies.pop(name, None)
-            logger.info("Unregistered skill: '%s'", name)
+            logger.debug("Unregistered skill: '%s'", name)
             return True
         return False
 

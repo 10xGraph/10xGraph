@@ -53,6 +53,7 @@ def strip_provider_blocks(messages: list[dict[str, Any]]) -> list[dict[str, Any]
     """Drop Anthropic-only thinking blocks so no other provider receives them."""
     if not any(THINKING_BLOCKS_KEY in m for m in messages):
         return messages
+    logger.debug("Dropped Anthropic thinking blocks for a non-Anthropic provider")
     return [{k: v for k, v in m.items() if k != THINKING_BLOCKS_KEY} for m in messages]
 
 
@@ -75,11 +76,13 @@ def strip_media_blocks(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
       the list is collapsed back to a plain string.
     """
     cleaned: list[dict[str, Any]] = []
+    stripped = 0
     for msg in messages:
         content = msg.get("content")
         if not isinstance(content, list):
             cleaned.append(msg)
             continue
+        stripped += sum(1 for p in content if not (isinstance(p, dict) and p.get("type") == "text"))
 
         # Keep only text parts
         text_parts = [p for p in content if isinstance(p, dict) and p.get("type") == "text"]
@@ -94,6 +97,8 @@ def strip_media_blocks(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
             # Multiple text parts — keep as list
             cleaned.append({**msg, "content": text_parts})
 
+    if stripped:
+        logger.debug("Stripped %d media part(s) for a text-only agent", stripped)
     return cleaned
 
 
@@ -420,6 +425,7 @@ def _convert_dict(
     blocks = _get_message_content_blocks(message)
 
     if _has_remote_tool_call_block(blocks):
+        logger.debug("Skipping message %s: it holds a remote tool call", message.message_id)
         return None
 
     if message.role == "tool":
@@ -444,6 +450,8 @@ def _convert_dict(
     thinking = _thinking_blocks_for_replay(blocks) if message.role == "assistant" else []
     producer = (message.metadata or {}).get("node_name")
     if node is not None and producer is not None and producer != node:
+        if thinking:
+            logger.debug("Dropped thinking blocks made by node %s for node %s", producer, node)
         thinking = []
 
     if message.role == "assistant" and message.tools_calls:

@@ -431,6 +431,11 @@ class CallbackManager:
             callback (BeforeInvokeCallbackType): The callback to register.
         """
         self._before_callbacks[invocation_type].append(callback)
+        logger.debug(
+            "Registered before_invoke callback for %s: %s",
+            invocation_type.value,
+            getattr(callback, "__name__", type(callback).__name__),
+        )
 
     def register_after_invoke(
         self, invocation_type: InvocationType, callback: AfterInvokeCallbackType
@@ -443,6 +448,11 @@ class CallbackManager:
             callback (AfterInvokeCallbackType): The callback to register.
         """
         self._after_callbacks[invocation_type].append(callback)
+        logger.debug(
+            "Registered after_invoke callback for %s: %s",
+            invocation_type.value,
+            getattr(callback, "__name__", type(callback).__name__),
+        )
 
     def register_on_error(
         self, invocation_type: InvocationType, callback: OnErrorCallbackType
@@ -455,6 +465,11 @@ class CallbackManager:
             callback (OnErrorCallbackType): The callback to register.
         """
         self._error_callbacks[invocation_type].append(callback)
+        logger.debug(
+            "Registered on_error callback for %s: %s",
+            invocation_type.value,
+            getattr(callback, "__name__", type(callback).__name__),
+        )
 
     async def execute_before_invoke(self, context: CallbackContext, input_data: Any) -> Any:
         """
@@ -671,6 +686,7 @@ class CallbackManager:
         A failing hook is logged and skipped.
         """
         for hook in self._lifecycle_hooks:
+            logger.debug("Running lifecycle hook %s.%s", hook.__class__.__name__, method)
             try:
                 out = await call(hook, value)
                 if out is not None:

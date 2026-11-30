@@ -289,7 +289,11 @@ def _make_worker_route(tool_node_name: str) -> Callable[[AgentState], str]:
             return _PRE_SUPERVISOR_NODE
         last = state.context[-1]
         if last.role == "assistant" and last.tools_calls and len(last.tools_calls) > 0:
+            logger.debug(
+                "Worker route: %d tool call(s), going to %s", len(last.tools_calls), tool_node_name
+            )
             return tool_node_name
+        logger.debug("Worker route: final reply, back to the supervisor")
         return _PRE_SUPERVISOR_NODE
 
     return _route
@@ -379,7 +383,7 @@ def _make_supervisor_node(
         raw = (message.text() or "").strip().strip("`.,:;'\"").upper()
         decision = _resolve_decision(raw, worker_names, rounds)
         if decision != END and history and decision == history[-1]:
-            logger.info("Supervisor named %s again right after it ran; finishing.", decision)
+            logger.debug("Supervisor named %s again right after it ran; finishing.", decision)
             decision = END
         if decision == END:
             return finish()

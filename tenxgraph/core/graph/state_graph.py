@@ -102,7 +102,6 @@ class StateGraph[StateT: AgentState]:
             # Or using type hints for clarity
             >>> graph = StateGraph[MyCustomState](MyCustomState())
         """
-        logger.info("Initializing StateGraph")
         logger.debug(
             "StateGraph init with state=%s, context_manager=%s",
             type(state).__name__ if state else "default AgentState",
@@ -259,7 +258,7 @@ class StateGraph[StateT: AgentState]:
             raise ValueError(error_msg)
 
         self.nodes[name] = Node(name, func)
-        logger.info("Added node '%s' to graph (total nodes: %d)", name, len(self.nodes))
+        logger.debug("Added node '%s' to graph (total nodes: %d)", name, len(self.nodes))
         return self
 
     def add_edge(
@@ -287,7 +286,7 @@ class StateGraph[StateT: AgentState]:
         # Set entry point if edge is from START
         if from_node == START:
             self.entry_point = to_node
-            logger.info("Set entry point to '%s'", to_node)
+            logger.debug("Set entry point to '%s'", to_node)
         self.edges.append(Edge(from_node, to_node))
         logger.debug("Added edge (total edges: %d)", len(self.edges))
         return self
@@ -349,11 +348,6 @@ class StateGraph[StateT: AgentState]:
             condition's return values match the map keys exactly.
         """
         # Create edges based on possible returns from condition function
-        logger.debug(
-            "Node '%s' adding conditional edges with path_map: %s",
-            from_node,
-            path_map,
-        )
         if path_map:
             logger.debug(
                 "Node '%s' adding conditional edges with path_map: %s", from_node, path_map
@@ -372,7 +366,6 @@ class StateGraph[StateT: AgentState]:
         """Set the entry point for the graph."""
         self.entry_point = node_name
         self.add_edge(START, node_name)
-        logger.info("Set entry point to '%s'", node_name)
         return self
 
     def override_node(
@@ -463,11 +456,6 @@ class StateGraph[StateT: AgentState]:
             len(self.edges),
             self.entry_point,
         )
-        logger.debug(
-            "Compile options: interrupt_before=%s, interrupt_after=%s",
-            interrupt_before,
-            interrupt_after,
-        )
 
         if not self.entry_point:
             error_msg = "No entry point set. Use set_entry_point() or add an edge from START."
@@ -502,7 +490,6 @@ class StateGraph[StateT: AgentState]:
             )
 
         self.compiled = True
-        logger.info("Graph compilation completed successfully")
         # Import here to avoid circular import at module import time
         # Now update Checkpointer
         if checkpointer is None:
@@ -526,6 +513,17 @@ class StateGraph[StateT: AgentState]:
                 type(checkpointer).__name__,
             )
 
+        logger.debug(
+            "Graph compiled: nodes=%s, edges=%d, entry_point='%s', interrupt_before=%s, "
+            "interrupt_after=%s, checkpointer=%s, store=%s",
+            list(self.nodes),
+            len(self.edges),
+            self.entry_point,
+            interrupt_before,
+            interrupt_after,
+            type(checkpointer).__name__,
+            type(store).__name__ if store is not None else None,
+        )
         check_tenant_columns(checkpointer, store, allow_mismatch=allow_tenant_mismatch)
         # Import the CompiledGraph class
         from .compiled_graph import CompiledGraph
@@ -695,7 +693,7 @@ class StateGraph[StateT: AgentState]:
                 )
 
             registered = attach_tool_node(agent, target.func)
-            logger.info(
+            logger.debug(
                 "Compile-time: resolved tool_node '%s' for agent node '%s' "
                 "(%d extra tool(s) registered)",
                 tool_node_name,

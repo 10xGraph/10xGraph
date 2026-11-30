@@ -72,7 +72,7 @@ class ToolRuntimeMixin:
                 regular.append(call)
         if not target:
             return None
-        logger.info(
+        logger.debug(
             "Handoff detected in node '%s': tool '%s' -> agent '%s'",
             self.name,
             calls[winner].get("function", {}).get("name", ""),
@@ -248,13 +248,6 @@ class ToolRuntimeMixin:
                 log_safe(args_error, 500),
             )
             return function_args, args_error
-        logger.info(
-            "Node '%s' executing tool '%s' with %d arguments",
-            self.name,
-            log_safe(function_name),
-            len(function_args),
-        )
-        logger.debug("Tool arguments: %s", function_args)
         return function_args, None
 
     def _tool_calls_or_raise(self, last_message: Message) -> list[dict[str, Any]]:
@@ -266,7 +259,7 @@ class ToolRuntimeMixin:
             and len(last_message.tools_calls) > 0
         ):
             return last_message.tools_calls
-        logger.exception("Node '%s': No tool calls to execute", self.name)
+        logger.error("Node '%s': No tool calls to execute", self.name)
         raise NodeError(
             message="No tool calls to execute",
             error_code="NODE_002",
@@ -497,7 +490,7 @@ class ToolRuntimeMixin:
         call_id = tool_call.get("id", "")
         if isinstance(outcome, NodeTimeoutError):
             # Names only the tool and its deadline, so the model may see it.
-            logger.error("Node '%s': tool '%s' failed: %s", self.name, fn_name, outcome)
+            logger.error("Node '%s': tool '%s' failed: %s", self.name, log_safe(fn_name), outcome)
             failure = f"Tool '{fn_name}' failed: {outcome}"
         else:
             failure = generic_tool_failure(fn_name, call_id, outcome, log=logger)

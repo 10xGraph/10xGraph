@@ -147,9 +147,7 @@ class CompiledGraph[StateT: AgentState]:
         owns_resources: bool = True,
         node_aliases: dict[str, str] | None = None,
     ):
-        logger.info(
-            f"Initializing CompiledGraph with nodes: {list(state_graph.nodes.keys())}",
-        )
+        logger.debug("Initializing CompiledGraph with nodes: %s", list(state_graph.nodes))
 
         # Save initial state
         self._state = state
@@ -372,7 +370,7 @@ class CompiledGraph[StateT: AgentState]:
         """
         ensure_no_running_loop("invoke", "ainvoke")
         self._refuse_if_closing()
-        logger.info(
+        logger.debug(
             "Starting synchronous graph execution with %d input keys, granularity=%s",
             len(input_data) if input_data else 0,
             response_granularity,
@@ -382,10 +380,11 @@ class CompiledGraph[StateT: AgentState]:
 
         try:
             result = asyncio.run(self._invoke_and_drain(input_data, config, response_granularity))
-            logger.info("Synchronous graph execution completed successfully")
+            logger.debug("Synchronous graph execution returned")
             return result
         except Exception as e:
-            logger.exception("Synchronous graph execution failed: %s", e)
+            # The run loop already logged the failure with its traceback.
+            logger.debug("Synchronous graph execution failed: %s", e)
             raise
 
     async def _invoke_and_drain(
@@ -651,7 +650,7 @@ class CompiledGraph[StateT: AgentState]:
             await self._checkpointer.arequest_stop(cfg)
             logger.info("Set stop_current_execution flag for thread_id: %s", cfg.get("thread_id"))
             return {"ok": True, "running": running}
-        logger.info(
+        logger.debug(
             "No running execution to stop for thread_id: %s (running=%s, interrupted=%s)",
             cfg.get("thread_id"),
             running,
@@ -744,7 +743,7 @@ class CompiledGraph[StateT: AgentState]:
         # Convert async generator to sync iteration with a dedicated event loop
         gen = _async_stream()
         loop = asyncio.new_event_loop()
-        logger.info("Synchronous streaming started")
+        logger.debug("Synchronous streaming started")
 
         try:
             while True:
@@ -761,7 +760,7 @@ class CompiledGraph[StateT: AgentState]:
             with contextlib.suppress(Exception):
                 loop.run_until_complete(self._drain_background_tasks())
             loop.close()
-        logger.info("Synchronous streaming completed")
+        logger.debug("Synchronous streaming completed")
 
     async def astream(
         self,
@@ -907,7 +906,7 @@ class CompiledGraph[StateT: AgentState]:
 
         tool_node: ToolNode = node.func
         tool_node.set_remote_tool(normalized_tools)
-        logger.info(
+        logger.debug(
             "Attached %d remote tools to ToolNode '%s'",
             len(normalized_tools),
             node_name,
@@ -1296,7 +1295,7 @@ class CompiledGraph[StateT: AgentState]:
 
         total_duration = asyncio.get_event_loop().time() - start_time
         stats["total_duration"] = total_duration
-        logger.info(f"CompiledGraph shutdown completed in {total_duration:.2f}s. Stats: {stats}")
+        logger.info("CompiledGraph shutdown completed in %.2fs. Stats: %s", total_duration, stats)
         return stats
 
     def generate_graph(self) -> dict[str, Any]:

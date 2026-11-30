@@ -188,6 +188,7 @@ class CloudMediaStore(BaseMediaStore):
         else:
             data = await self._download_from_url(url, max_bytes=self._max_size_bytes)
 
+        logger.debug("Retrieved %d bytes (%s) for key %s", len(data), mime_type, storage_key)
         return data, mime_type
 
     async def delete(self, storage_key: str) -> bool:

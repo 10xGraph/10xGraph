@@ -298,6 +298,23 @@ def _make_llm_end_hook(llm_event: Any, started: float | None = None) -> Any:
                 data[key] = str(meta[field])
         publish_event(llm_event)
         _record_llm_metrics(llm_event, started, "error" if error is not None else "success")
+        if logger.isEnabledFor(logging.DEBUG):
+            asked = sum(
+                1
+                for b in getattr(final, "content", None) or []
+                if getattr(b, "type", None) == "tool_call"
+            )
+            logger.debug(
+                "LLM call ended: model=%s, duration=%.0fms, status=%s, finish_reason=%s, "
+                "input_tokens=%s, output_tokens=%s, result=%s",
+                data.get("model"),
+                (time.perf_counter() - started) * 1000.0 if started is not None else -1.0,
+                type(error).__name__ if error is not None else "ok",
+                data.get("finish_reason"),
+                data["input_tokens"],
+                data["output_tokens"],
+                f"{asked} tool call(s) asked" if asked else "answered",
+            )
 
     return hook
 
@@ -354,8 +371,9 @@ class AgentExecutionMixin:
             return state
 
         try:
+            before = len(state.context or [])
             new_state = await call_sync_or_async(context_manager.trim_context, state)
-            logger.debug("Context trimmed using context manager")
+            logger.debug("Context trimmed: %d -> %d messages", before, len(new_state.context or []))
             return new_state
         except AttributeError:
             logger.warning(
@@ -746,7 +764,8 @@ class AgentExecutionMixin:
                                 break
                             delay = max(delay, asked)
                         logger.warning(
-                            "Retryable error from %s (attempt %d/%d): %s. Retrying in %.1fs …",
+                            "Retryable %s from %s (attempt %d/%d): %s. Retrying in %.1fs …",
+                            type(exc).__name__,
                             model,
                             retry + 1,
                             max_retries + 1,
@@ -873,13 +892,6 @@ class AgentExecutionMixin:
         """Route requests to the active provider and API style."""
         # Signed thinking blocks are Anthropic-only; no other provider may receive them.
         messages = messages if self.provider == "anthropic" else strip_provider_blocks(messages)
-        logger.debug(
-            "Calling LLM: provider=%s, output_type=%s, model=%s, stream=%s",
-            self.provider,
-            self.output_type,
-            self.model,
-            stream,
-        )
 
         if self.provider == "openai":
             return await self._route_openai(messages, tools, stream, **kwargs)
@@ -1072,6 +1084,14 @@ class AgentExecutionMixin:
         span = llm_span(config, node_name)
 
         converter_key_var.set(None)
+        logger.debug(
+            "LLM call start: provider=%s, model=%s, messages=%d, tools=%d, stream=%s",
+            getattr(run, "provider", ""),
+            run.model,
+            len(messages),
+            len(tools) if tools else 0,
+            is_stream,
+        )
         llm_started = time.perf_counter()
         try:
             with use_trace_span(span):

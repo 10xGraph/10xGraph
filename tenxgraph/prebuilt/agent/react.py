@@ -1,3 +1,4 @@
+import logging
 from collections.abc import Callable, Iterable
 from typing import Any, TypeVar
 
@@ -17,6 +18,8 @@ from tenxgraph.utils.constants import END
 from tenxgraph.utils.id_generator import BaseIDGenerator, DefaultIDGenerator
 
 
+logger = logging.getLogger("tenxgraph.prebuilt.react")
+
 StateT = TypeVar("StateT", bound=AgentState)
 
 
@@ -32,8 +35,12 @@ def _should_use_tools(state: AgentState) -> str:
         and hasattr(last_message, "tools_calls")
         and last_message.tools_calls
     ):
+        logger.debug(
+            "ReAct route: %d tool call(s) asked, going to TOOL", len(last_message.tools_calls)
+        )
         return "TOOL"
 
+    logger.debug("ReAct route: no tool calls, ending")
     return END
 
 

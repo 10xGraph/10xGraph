@@ -196,6 +196,7 @@ def make_activate_skill_tool(
 
         if state is not None and skill_in_context(state, skill_name):
             mark_skill_active(state, skill_name)
+            logger.debug("Skill '%s' already active; not loading it again", skill_name)
             return (
                 f"Skill '{skill_name}' is already active; its instructions are earlier in "
                 "this conversation. Follow them."
@@ -210,7 +211,7 @@ def make_activate_skill_tool(
 
         if state is not None:
             mark_skill_active(state, skill_name)
-        logger.info("Skill activated: '%s'", skill_name)
+        logger.debug("Skill activated: '%s'", skill_name)
         return content
 
     description = (
@@ -255,7 +256,7 @@ def make_read_skill_resource_tool(registry: SkillsRegistry, config: SkillConfig)
                 listing += ", ..."
             return ToolResult(message=f"{exc}. Bundled files: {listing}", is_error=True)
 
-        logger.info("Skill resource read: '%s' from skill '%s'", path, skill_name)
+        logger.debug("Skill resource read: '%s' from skill '%s'", path, skill_name)
         return (
             f'<skill_resource skill="{escape(skill_name)}" path="{escape(path)}">\n'
             f"{text}\n"

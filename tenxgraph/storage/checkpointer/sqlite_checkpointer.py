@@ -353,7 +353,7 @@ class SqliteCheckpointer(BaseCheckpointer[StateT]):
             await conn.execute(LEDGER_INDEX)
             await conn.commit()
         self._setup_done = True
-        logger.info("SqliteCheckpointer setup complete: %s", self.db_path)
+        logger.info("SqliteCheckpointer ready: path=%s", self.db_path)
 
     @staticmethod
     async def _add_ledger_created_at(conn: "aiosqlite.Connection") -> None:
@@ -379,6 +379,7 @@ class SqliteCheckpointer(BaseCheckpointer[StateT]):
         reject_unstorable(state)
         await self._ensure_setup()
         key = self._get_config_key(config)
+        started = time.perf_counter()
         data = self._serialize_state(state)
         async with self._write() as conn:
             await self._ensure_thread(conn, config, await self._claim(conn, config))
@@ -395,7 +396,12 @@ class SqliteCheckpointer(BaseCheckpointer[StateT]):
             # Write-through, in the same transaction: a run reads the cache first, so
             # leaving it behind would start the next run from the replaced state.
             await self._upsert_state_cache(conn, key, data)
-        logger.debug("Stored state for thread: %s", key)
+        logger.debug(
+            "Stored state for thread: %s (%d bytes) in %.1f ms",
+            key,
+            len(data),
+            (time.perf_counter() - started) * 1000,
+        )
         return state
 
     async def aget_state(self, config: dict[str, Any]) -> StateT | None:
@@ -403,11 +409,18 @@ class SqliteCheckpointer(BaseCheckpointer[StateT]):
         if await self._owner_denied(config):
             return None
         key = self._get_config_key(config)
+        started = time.perf_counter()
         conn = await self._get_conn()
         async with conn.execute(
             "SELECT state_data FROM af_states WHERE thread_id = ?", (key,)
         ) as cursor:
             row = await cursor.fetchone()
+        logger.debug(
+            "State %s for thread: %s in %.1f ms",
+            "loaded" if row is not None else "not found (new thread)",
+            key,
+            (time.perf_counter() - started) * 1000,
+        )
         if row is None:
             return None
         return self._deserialize_state(row["state_data"], config.get("thread_id"))

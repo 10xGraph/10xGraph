@@ -23,6 +23,7 @@ import contextlib
 import copy
 import logging
 import sys
+import time
 from typing import Any, TypeVar
 
 from injectq import Inject
@@ -50,6 +51,7 @@ from tenxgraph.utils.background_task_manager import BackgroundTaskManager
 from tenxgraph.utils.callable_utils import call_sync_or_async
 from tenxgraph.utils.callbacks import CallbackManager, GraphLifecycleContext
 from tenxgraph.utils.injection import fresh
+from tenxgraph.utils.log_safety import log_safe
 from tenxgraph.utils.validators import has_unstorable_text, strip_unstorable
 
 
@@ -329,12 +331,14 @@ def reject_nul_messages(messages: list[Any]) -> None:
 
 async def _read_saved_state(checkpointer: BaseCheckpointer, config: dict[str, Any]) -> Any:
     """The thread's saved state: the cached one first, then the durable one; None if none."""
-    logger.debug("Attempting to load existing state from checkpointer")
     state = await checkpointer.aget_state_cache(config)
+    if state:
+        logger.debug("State read from the state cache")
+        return state
     # getattr: a checkpointer that is not a BaseCheckpointer subclass may lack the flag.
-    if not state and not getattr(checkpointer, "cache_miss_reads_durable", False):
-        logger.debug("No synced state found, trying persistent checkpointer")
+    if not getattr(checkpointer, "cache_miss_reads_durable", False):
         state = await checkpointer.aget_state(config)
+        logger.debug("State cache empty; durable store has the thread: %s", bool(state))
     return state
 
 
@@ -361,7 +365,6 @@ async def load_or_create_state[StateT: AgentState](  # noqa: PLR0912, PLR0915
             "State cannot contain the NUL character (\\x00) or a lone surrogate.",
             "invalid_character",
         )
-    logger.debug("Loading or creating state with thread_id=%s", config.get("thread_id", "default"))
 
     # Try to load existing state if checkpointer is available
     if checkpointer:
@@ -388,7 +391,7 @@ async def load_or_create_state[StateT: AgentState](  # noqa: PLR0912, PLR0915
         existing_state: StateT | None = loaded  # type: ignore[assignment]
 
         if existing_state:
-            logger.info(
+            logger.debug(
                 "Loaded existing state with %d context messages, current_node=%s, step=%d",
                 len(existing_state.context) if existing_state.context else 0,
                 existing_state.execution_meta.current_node,
@@ -417,7 +420,7 @@ async def load_or_create_state[StateT: AgentState](  # noqa: PLR0912, PLR0915
                 and meta.interrupt_reason in ABORTED_RUN_REASONS
                 and has_new_user_message(input_data)
             ):
-                logger.info(
+                logger.debug(
                     "New message after a run that ended '%s': starting a new turn",
                     meta.interrupt_reason,
                 )
@@ -429,7 +432,7 @@ async def load_or_create_state[StateT: AgentState](  # noqa: PLR0912, PLR0915
             # Reset execution if graph previously completed (current_node == END)
             # This allows multi-turn conversations to continue from a completed state
             if existing_state.execution_meta.current_node == END:
-                logger.info(
+                logger.debug(
                     "Resetting completed state for multi-turn continuation (was at END, step=%d)",
                     existing_state.execution_meta.step,
                 )
@@ -461,7 +464,7 @@ async def load_or_create_state[StateT: AgentState](  # noqa: PLR0912, PLR0915
 
                         new_msg = last_input.model_copy(update={"message_id": generate_id()})
                         existing_state.context = [*existing_state.context, new_msg]
-                        logger.info(
+                        logger.debug(
                             "Added last user message with new ID to continue conversation "
                             "(fallback for duplicate message_id in input)"
                         )
@@ -480,7 +483,7 @@ async def load_or_create_state[StateT: AgentState](  # noqa: PLR0912, PLR0915
         logger.debug("No checkpointer available, will create new state")
 
     # Create new state by deep copying the graph's prototype state
-    logger.info("Creating new state from graph prototype")
+    logger.debug("No saved state; creating one from the graph prototype")
     state = copy.deepcopy(old_state)
 
     # Ensure core AgentState fields are properly initialized
@@ -514,7 +517,7 @@ async def load_or_create_state[StateT: AgentState](  # noqa: PLR0912, PLR0915
         logger.debug("Merging partial state with %d fields", len(partial_state))
         _update_state_fields(state, partial_state)
 
-    logger.info(
+    logger.debug(
         "Created new state with %d context messages", len(state.context) if state.context else 0
     )
     if "current_node" in partial_state and partial_state["current_node"] is not None:
@@ -697,7 +700,7 @@ def get_next_node(
     outgoing_edges = [e for e in edges if e.from_node == current_node]
 
     if not outgoing_edges:
-        logger.debug("No outgoing edges from node '%s', ending execution", current_node)
+        logger.debug("Route '%s' -> END: no outgoing edge", current_node)
         return END
 
     # Handle conditional edges
@@ -729,18 +732,36 @@ def get_next_node(
             if hasattr(edge, "condition_result") and edge.condition_result is not None:
                 # Mapped conditional edge
                 if condition_result == edge.condition_result:
+                    logger.debug(
+                        "Route '%s' -> '%s': condition returned %s",
+                        current_node,
+                        edge.to_node,
+                        log_safe(condition_result),
+                    )
                     return edge.to_node
             elif isinstance(condition_result, str):
+                logger.debug(
+                    "Route '%s' -> '%s': condition returned the node name",
+                    current_node,
+                    condition_result,
+                )
                 return condition_result
             elif condition_result:
+                logger.debug(
+                    "Route '%s' -> '%s': condition returned %s",
+                    current_node,
+                    edge.to_node,
+                    log_safe(condition_result),
+                )
                 return edge.to_node
 
     # Return first static edge if no conditions matched
     static_edges = [e for e in outgoing_edges if not e.condition]
     if static_edges:
+        logger.debug("Route '%s' -> '%s': static edge", current_node, static_edges[0].to_node)
         return static_edges[0].to_node
 
-    logger.debug("No valid edges found from node '%s', ending execution", current_node)
+    logger.debug("Route '%s' -> END: no edge matched", current_node)
     return END
 
 
@@ -752,7 +773,6 @@ async def call_realtime_sync(
     """Call the realtime state sync hook if provided."""
     checkpointer = fresh(checkpointer)
     if checkpointer:
-        logger.debug("Calling realtime state sync hook")
         # await call_sync_or_async(checkpointer.a, config, state)
         await checkpointer.aput_state_cache(config, state)
 
@@ -806,7 +826,7 @@ async def sync_data(
         )
 
     if checkpointer:
-        logger.debug("Persisting state and %d messages to checkpointer", len(messages))
+        save_started = time.perf_counter()
 
         # Durable store is the source of truth: write state + messages atomically
         # FIRST (audit M7), so a failure surfaces before the cache is updated and
@@ -848,6 +868,14 @@ async def sync_data(
                 logger.warning("Save failed after cancel (%r)", save.exception())
             raise
 
+        logger.debug(
+            "Saved state (status=%s, step=%d, trim=%s) and %d message(s) in %.3fs",
+            new_state.execution_meta.status,
+            new_state.execution_meta.step,
+            trim,
+            len(messages),
+            time.perf_counter() - save_started,
+        )
         if new_state.execution_meta.status == ExecutionStatus.COMPLETED:
             _schedule_ledger_clear(checkpointer, config, task_manager, origin_ids)
 

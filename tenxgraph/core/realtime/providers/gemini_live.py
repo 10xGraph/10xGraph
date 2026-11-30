@@ -33,7 +33,7 @@ from tenxgraph.core.realtime.base import (
 from tenxgraph.runtime.adapters.llm.google_genai_converter import function_declaration
 
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("tenxgraph.realtime")
 
 _RATE_RE = re.compile(r"rate=(\d+)")
 
@@ -262,6 +262,12 @@ class GeminiLiveClient:
         connector = self._get_connector()
         live_config = self._build_connect_config(config, resume_handle=resume_handle)
         cm = connector(model=config.model, config=live_config)
+        logger.debug(
+            "Gemini Live connecting (model=%s, resume=%s, timeout=%s)",
+            config.model,
+            resume_handle is not None,
+            self._connect_timeout,
+        )
         if self._connect_timeout is None:
             session = await cm.__aenter__()
         else:
@@ -273,6 +279,7 @@ class GeminiLiveClient:
                 ) from exc
         self._cm = cm
         self._session = session
+        logger.debug("Gemini Live connected")
 
     def _require_session(self) -> Any:
         if self._session is None:
@@ -355,6 +362,7 @@ class GeminiLiveClient:
             return
         self._cm = None
         self._session = None
+        logger.debug("Gemini Live closing")
         try:
             await cm.__aexit__(None, None, None)
         except Exception:  # pragma: no cover - best-effort teardown
