@@ -96,13 +96,13 @@ class InMemoryCheckpointer[StateT: AgentState](BaseCheckpointer[StateT]):
         """
         Synchronous setup method. No setup required for in-memory checkpointer.
         """
-        logger.debug("InMemoryCheckpointer setup not required")
+        logger.info("InMemoryCheckpointer ready: state is in process memory, lost on restart")
 
     async def asetup(self) -> Any:
         """
         Asynchronous setup method. No setup required for in-memory checkpointer.
         """
-        logger.debug("InMemoryCheckpointer async setup not required")
+        logger.info("InMemoryCheckpointer ready: state is in process memory, lost on restart")
 
     def _claim(self, config: dict[str, Any]) -> str | None:
         """Make the caller the owner of a new thread, or refuse a write to someone else's.
@@ -181,7 +181,7 @@ class InMemoryCheckpointer[StateT: AgentState](BaseCheckpointer[StateT]):
         # Write-through: a run reads the cache first, so leaving it behind would
         # start the next run from the state this write replaced.
         self._state_cache[key] = cached
-        logger.debug(f"Stored state for key: {key}")
+        logger.debug("Stored state for key: %s", key)
         return state
 
     async def aget_state(self, config: dict[str, Any]) -> StateT | None:
@@ -198,7 +198,7 @@ class InMemoryCheckpointer[StateT: AgentState](BaseCheckpointer[StateT]):
             return None  # not the owner -> as if it does not exist
         key = self._get_config_key(config)
         state = self._states.get(key)
-        logger.debug(f"Retrieved state for key: {key}, found: {state is not None}")
+        logger.debug("Retrieved state for key: %s, found: %s", key, state is not None)
         return None if state is None else copy_state(state)
 
     async def aclear_state(self, config: dict[str, Any]) -> int:
@@ -218,7 +218,7 @@ class InMemoryCheckpointer[StateT: AgentState](BaseCheckpointer[StateT]):
         removed = self._states.pop(key, None) is not None
         # A run reads the cache first, so a cached copy would bring the state back.
         self._state_cache.pop(key, None)
-        logger.debug(f"Cleared state for key: {key}")
+        logger.debug("Cleared state for key: %s", key)
         return int(removed)
 
     async def aput_state_cache(self, config: dict[str, Any], state: StateT) -> StateT:
@@ -241,7 +241,7 @@ class InMemoryCheckpointer[StateT: AgentState](BaseCheckpointer[StateT]):
         except ThreadNotFoundError:
             return state
         self._state_cache[key] = cached
-        logger.debug(f"Stored state cache for key: {key}")
+        logger.debug("Stored state cache for key: %s", key)
         return state
 
     async def aget_state_cache(self, config: dict[str, Any]) -> StateT | None:
@@ -258,7 +258,7 @@ class InMemoryCheckpointer[StateT: AgentState](BaseCheckpointer[StateT]):
             return None
         key = self._get_config_key(config)
         cache = self._state_cache.get(key)
-        logger.debug(f"Retrieved state cache for key: {key}, found: {cache is not None}")
+        logger.debug("Retrieved state cache for key: %s, found: %s", key, cache is not None)
         return None if cache is None else copy_state(cache)
 
     async def aclear_state_cache(self, config: dict[str, Any]) -> bool:
@@ -441,7 +441,7 @@ class InMemoryCheckpointer[StateT: AgentState](BaseCheckpointer[StateT]):
                 stored.append(msg)
             else:
                 stored[at] = msg
-        logger.debug(f"Stored {len(messages)} messages for key: {key}")
+        logger.debug("Stored %d messages for key: %s", len(messages), key)
         return True
 
     async def aget_message(self, config: dict[str, Any], message_id: str | int) -> Message:
@@ -551,7 +551,7 @@ class InMemoryCheckpointer[StateT: AgentState](BaseCheckpointer[StateT]):
         for msg in messages:
             if str(msg.message_id) == str(message_id):
                 messages.remove(msg)
-                logger.debug(f"Deleted message with ID {message_id} for key: {key}")
+                logger.debug("Deleted message with ID %s for key: %s", message_id, key)
                 break
         else:
             return 0
@@ -597,7 +597,7 @@ class InMemoryCheckpointer[StateT: AgentState](BaseCheckpointer[StateT]):
             record["user_id"] = owner  # the stored owner, never one named by thread_info
         created = key not in self._threads
         self._threads[key] = record
-        logger.debug(f"Stored thread info for key: {key}")
+        logger.debug("Stored thread info for key: %s", key)
         return created
 
     async def aget_thread_owner(self, thread_id: str | int) -> str | int | None:
@@ -646,7 +646,7 @@ class InMemoryCheckpointer[StateT: AgentState](BaseCheckpointer[StateT]):
             return None
         key = self._get_config_key(config)
         thread = self._threads.get(key)
-        logger.debug(f"Retrieved thread for key: {key}, found: {thread is not None}")
+        logger.debug("Retrieved thread for key: %s, found: %s", key, thread is not None)
         return ThreadInfo.model_validate(thread) if thread else None
 
     async def alist_threads(
@@ -720,7 +720,7 @@ class InMemoryCheckpointer[StateT: AgentState](BaseCheckpointer[StateT]):
         found = self._thread_owner.pop(key, None) is not None or found
         self._thread_tenant.pop(key, None)
         await self._clear_run_keys(config)
-        logger.debug(f"Cleaned thread for key: {key}")
+        logger.debug("Cleaned thread for key: %s", key)
         return 1 if found else 0
 
     # -------------------------
@@ -745,5 +745,5 @@ class InMemoryCheckpointer[StateT: AgentState](BaseCheckpointer[StateT]):
         self._thread_owner.clear()
         self._thread_tenant.clear()
         self._tool_results.clear()
-        logger.info("Released all in-memory resources")
+        logger.debug("Released all in-memory resources")
         return True

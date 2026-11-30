@@ -1,7 +1,11 @@
 import asyncio
+import logging
 
 from .base_publisher import BasePublisher
 from .events import EventModel
+
+
+logger = logging.getLogger("tenxgraph.publisher")
 
 
 class CompositePublisher(BasePublisher):
@@ -24,10 +28,13 @@ class CompositePublisher(BasePublisher):
         self._publishers.remove(publisher)
 
     async def publish(self, event: EventModel) -> None:
-        await asyncio.gather(
+        results = await asyncio.gather(
             *(p.publish(event) for p in self._publishers),
             return_exceptions=True,
         )
+        for publisher, result in zip(self._publishers, results, strict=False):
+            if isinstance(result, Exception):
+                logger.debug("%s failed to publish: %s", type(publisher).__name__, result)
 
     async def close(self) -> None:
         await asyncio.gather(

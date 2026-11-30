@@ -114,7 +114,7 @@ class AgentMemoryMixin:
             for memory_tool in memory_tools:
                 self._tool_node.add_tool(memory_tool)
 
-        logger.info(
+        logger.debug(
             "Memory enabled: user=%s agent=%s",
             bool(memory.user_memory and memory.user_memory.enabled),
             bool(memory.agent_memory and memory.agent_memory.enabled),
@@ -229,6 +229,7 @@ class AgentMemoryMixin:
                 continue
 
             formatted = _format_search_results(results)
+            logger.debug("Memory preload: %d item(s) from %s scope", len(formatted), scope_name)
             if not formatted:
                 continue
             lines = [f"- {item['content']} (relevance: {item['score']})" for item in formatted]

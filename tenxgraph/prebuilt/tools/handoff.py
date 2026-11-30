@@ -90,7 +90,7 @@ def create_handoff_tool(
         Returns:
             Message with handoff indication.
         """
-        logger.info(
+        logger.warning(
             "Handoff tool '%s' executed (should have been intercepted). "
             "Check that handoff detection is properly configured in "
             "the ToolNode tool runner.",

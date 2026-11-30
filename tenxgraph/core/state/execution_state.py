@@ -11,6 +11,8 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from tenxgraph.utils.log_safety import log_safe
+
 
 logger = logging.getLogger("tenxgraph.state")
 
@@ -152,20 +154,16 @@ class ExecutionState(BaseModel):
         Returns:
             bool: True if interrupted, False otherwise.
         """
-        interrupted = self.status in [
+        return self.status in [
             ExecutionStatus.INTERRUPTED_BEFORE,
             ExecutionStatus.INTERRUPTED_AFTER,
         ]
-        logger.debug("Execution is_interrupted: %s (status: %s)", interrupted, self.status.value)
-        return interrupted
 
     def advance_step(self) -> None:
         """
         Advance to the next execution step.
         """
-        old_step = self.step
         self.step += 1
-        logger.debug("Advanced step from %d to %d", old_step, self.step)
 
     def set_current_node(self, node: str) -> None:
         """
@@ -174,15 +172,13 @@ class ExecutionState(BaseModel):
         Args:
             node (str): Node to set as current.
         """
-        old_node = self.current_node
         self.current_node = node
-        logger.debug("Changed current node from '%s' to '%s'", old_node, node)
 
     def complete(self) -> None:
         """
         Mark execution as completed.
         """
-        logger.info("Marking execution as completed")
+        logger.debug("Marking execution as completed")
         self.status = ExecutionStatus.COMPLETED
 
     def error(self, error_msg: str) -> None:
@@ -192,7 +188,7 @@ class ExecutionState(BaseModel):
         Args:
             error_msg (str): Error message to record.
         """
-        logger.error("Marking execution as errored: %s", error_msg)
+        logger.debug("Marking execution as errored: %s", log_safe(error_msg))
         self.status = ExecutionStatus.ERROR
         self.internal_data["error"] = error_msg
 
@@ -203,9 +199,7 @@ class ExecutionState(BaseModel):
         Returns:
             bool: True if running, False otherwise.
         """
-        running = self.status == ExecutionStatus.RUNNING
-        logger.debug("Execution is_running: %s (status: %s)", running, self.status.value)
-        return running
+        return self.status == ExecutionStatus.RUNNING
 
     def is_stopped_requested(self) -> bool:
         """
@@ -214,10 +208,4 @@ class ExecutionState(BaseModel):
         Returns:
             bool: True if stop requested, False otherwise.
         """
-        stopped = self.stop_current_execution == StopRequestStatus.STOP_REQUESTED
-        logger.debug(
-            "Execution is_stopped_requested: %s (stop_current_execution: %s)",
-            stopped,
-            self.stop_current_execution.value,
-        )
-        return stopped
+        return self.stop_current_execution == StopRequestStatus.STOP_REQUESTED

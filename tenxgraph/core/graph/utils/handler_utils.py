@@ -148,8 +148,10 @@ async def check_interrupted[StateT: AgentState](
         raise NothingToResumeError()
 
     if state.is_interrupted():
-        logger.info(
-            "Resuming from interrupted state at node '%s'", state.execution_meta.current_node
+        logger.debug(
+            "Resuming from interrupt (%s) at node '%s'",
+            state.execution_meta.interrupt_reason,
+            state.execution_meta.current_node,
         )
 
         # Fire on_resume hook before clearing the interrupt
@@ -190,13 +192,11 @@ async def check_interrupted[StateT: AgentState](
     elif not input_data.get("messages") and not state.context:
         # This is a fresh execution - validate input data
         error_msg = "Input data must contain 'messages' for new execution."
-        logger.error(error_msg)
         raise ValueError(error_msg)
     elif state.execution_meta.status == ExecutionStatus.COMPLETED:
         # Previous execution completed - reset to entry point for new execution
-        logger.info(
-            "Previous execution completed. Resetting to entry point for new execution "
-            "with %d messages",
+        logger.debug(
+            "Previous execution completed; starting a new turn at the entry point with %d messages",
             len(input_data.get("messages", [])),
         )
         # Reset execution metadata for fresh start
@@ -210,7 +210,7 @@ async def check_interrupted[StateT: AgentState](
         state.execution_meta.reset_turn_data()
     else:
         # Fresh execution, state is already at START
-        logger.info(
+        logger.debug(
             "Starting fresh execution with %d messages", len(input_data.get("messages", []))
         )
         # A new message after a run that errored is a new turn too, so a failed turn does
@@ -282,13 +282,8 @@ async def check_and_handle_interrupt[StateT: AgentState](
             trim=True,
             last_save=last_save,
         )
-        logger.debug("Node '%s' interrupted", current_node)
         return True
 
-    logger.debug(
-        "No interrupts found for node '%s', continuing execution",
-        current_node,
-    )
     return False
 
 
@@ -401,7 +396,7 @@ async def interrupt_graph[StateT: AgentState](
         trim=False,
         last_save=last_save,
     )
-    logger.debug("Node '%s' interrupted", current_node)
+    logger.debug("Remote tool interrupt at node '%s': state saved", current_node)
     return True
 
 
@@ -431,7 +426,7 @@ async def pause_for_interrupt[StateT: AgentState](
         trim=False,
         last_save=last_save,
     )
-    logger.info("Node '%s' paused at interrupt '%s'", current_node, request.id)
+    logger.debug("Node '%s' paused at interrupt '%s'; state saved", current_node, request.id)
 
 
 async def check_stop_requested[StateT: AgentState](
@@ -469,9 +464,11 @@ async def check_stop_requested[StateT: AgentState](
     run = current_run.get()
     if run is not None and run.stop_requested:
         stop_requested = True
+    source = "state or in-process flag"
     if not stop_requested and remote and checkpointer:
         try:
             stop_requested = await checkpointer.ais_stop_requested(config)
+            source = "checkpointer"
         except Exception as e:  # an unreachable cache must not fail the run
             logger.warning("Stop check failed (%r); relying on the in-process stop flag", e)
 
@@ -479,14 +476,13 @@ async def check_stop_requested[StateT: AgentState](
     if stop_requested:
         resume_at = resume_after() if resume_after is not None else None
         if resume_at == END:
+            logger.debug(
+                "Stop request dropped: node '%s' was the last, the run completes", current_node
+            )
             if checkpointer:
                 await checkpointer.aclear_stop_request(config)
             return False
-        logger.info(
-            "Stop requested for thread '%s' at node '%s'",
-            config.get("thread_id"),
-            current_node,
-        )
+        logger.info("Stop requested (seen via %s) at node '%s'", source, current_node)
         # Consume the request so it cannot leak into the next run on this thread.
         if checkpointer:
             await checkpointer.aclear_stop_request(config)
@@ -759,7 +755,7 @@ async def recover_crashed_run(
     meta = state.execution_meta
     clean_unstorable_messages(state.context, config)
     dead_run = meta.run_id
-    logger.warning(
+    logger.info(
         "Run '%s' on thread '%s' ended without finishing; repairing the thread",
         dead_run,
         config.get("thread_id"),

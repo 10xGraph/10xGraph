@@ -235,6 +235,12 @@ class OtelPublisher(BasePublisher):
         self._tracer: Tracer | None = None
         self._registry = SpanRegistry()
         self._level = level
+        logger.info(
+            "%s ready: level=%s user_id_mode=%s",
+            type(self).__name__,
+            getattr(level, "value", level),
+            user_id_mode,
+        )
 
     @property
     def level(self) -> ObservabilityLevel:

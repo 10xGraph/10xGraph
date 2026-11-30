@@ -2,6 +2,7 @@
 
 import logging
 import math
+import time
 from typing import Any
 
 from ._pgv_host import PgvHostBase
@@ -116,6 +117,7 @@ class _PgvReadsMixin(PgvHostBase):
             distance_metric if distance_metric is not None else self.distance_metric
         )
         limit = self._check_limit(limit)
+        started = time.perf_counter()
         user_id, _thread_id, collection = self._extract_config_values(config)
         scoped_user_id = self._require_user_id(config, user_id)
         ctx = self._tenant_context(config)
@@ -172,7 +174,14 @@ class _PgvReadsMixin(PgvHostBase):
             results.append(self._row_to_result(row, score))
 
         results = limit_to_token_budget(results, max_tokens)
-        logger.debug("Found %d memories (%s) in collection %s", len(results), strategy, collection)
+        logger.debug(
+            "PgVectorStore search: collection=%s strategy=%s limit=%d hits=%d in %.1f ms",
+            collection,
+            strategy.value,
+            limit,
+            len(results),
+            (time.perf_counter() - started) * 1000,
+        )
         return results
 
     def _similarity_sql(

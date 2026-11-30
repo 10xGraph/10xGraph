@@ -243,7 +243,7 @@ class TemporaryMediaCache:
                 )
 
         if count:
-            logger.info("Cleaned up %d expired temporary cache entries", count)
+            logger.debug("Cleaned up %d expired temporary cache entries", count)
         return count
 
     async def _remove(self, checkpointer: Any, storage_key: str) -> None:

@@ -70,7 +70,7 @@ class _PgLedgerMixin(PgHostBase):
             # A ledger read failure must not take the run down. Falling back to
             # "no record" means the tool runs again -- at-least-once, which is the
             # old behaviour, rather than a hard failure.
-            logger.error(
+            logger.warning(
                 "Failed to read tool ledger for thread_id=%s tool_call_id=%s: %s",
                 thread_id,
                 tool_call_id,

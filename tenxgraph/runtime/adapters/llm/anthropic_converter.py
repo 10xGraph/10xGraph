@@ -192,7 +192,7 @@ class AnthropicConverter(BaseConverter):
             # Server-tool iteration limit. The turn is resumable by re-sending
             # the conversation with this response appended.
             metadata["pause_turn"] = True
-            logger.info(
+            logger.debug(
                 "Anthropic paused the turn at a server-tool iteration limit; "
                 "re-send the conversation including this response to resume."
             )

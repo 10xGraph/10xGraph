@@ -30,6 +30,7 @@ from tenxgraph.core.state.stream_emitter import StreamEmitter
 from tenxgraph.storage.checkpointer import BaseCheckpointer
 from tenxgraph.utils.injection import fresh
 from tenxgraph.utils.interrupt import GraphInterrupt
+from tenxgraph.utils.log_safety import log_safe
 
 from .tool_runtime import ToolRuntimeMixin
 
@@ -104,7 +105,7 @@ class ToolRunner(ToolRuntimeMixin):
             yield ToolRunResult([*ran.messages, *answers], target, ran.state_updated)
             return
 
-        logger.info("Node '%s' executing %d tool calls in parallel", self.name, len(calls))
+        logger.debug("Node '%s' executing %d tool call(s)", self.name, len(calls))
         async for item in self._run_calls(calls, last_message, state, config, streaming):
             yield self._collect(item, state) if isinstance(item, list) else item
 
@@ -174,7 +175,7 @@ class ToolRunner(ToolRuntimeMixin):
                     logger.warning(
                         "Node '%s': tool '%s' was not offered to the model; not executing",
                         self.name,
-                        name,
+                        log_safe(name),
                     )
                     if queue is not None:
                         reason = "Tool was not offered to the model"

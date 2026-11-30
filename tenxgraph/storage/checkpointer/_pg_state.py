@@ -2,6 +2,7 @@
 
 import json
 import logging
+import time
 from typing import Any
 
 from tenxgraph.core.exceptions.storage_exceptions import (
@@ -162,6 +163,7 @@ class _PgStateMixin(PgHostBase):
         metrics.counter("pg_checkpointer.save_state.attempts").inc()
 
         expected_version = config.get(STATE_VERSION_CONFIG_KEY)
+        started = time.perf_counter()
 
         with metrics.timer("pg_checkpointer.save_state.duration"):
             try:
@@ -187,9 +189,10 @@ class _PgStateMixin(PgHostBase):
                 )
                 config[STATE_VERSION_CONFIG_KEY] = new_version
                 logger.debug(
-                    "State stored for thread_id=%s at version=%s",
+                    "State stored for thread_id=%s at version=%s in %.1f ms",
                     thread_id,
                     new_version,
+                    (time.perf_counter() - started) * 1000,
                 )
                 metrics.counter("pg_checkpointer.save_state.success").inc()
                 # Write-through. A run loads its state from the cache first, with the
@@ -212,7 +215,7 @@ class _PgStateMixin(PgHostBase):
                 raise  # another user's thread: nothing was written, the API answers 404
             except Exception as e:
                 metrics.counter("pg_checkpointer.save_state.error").inc()
-                logger.error(
+                logger.debug(
                     "Failed to store state for thread_id=%s: %s", thread_id, describe_error(e)
                 )
                 if isinstance(e, connection_errors()):
@@ -270,6 +273,7 @@ class _PgStateMixin(PgHostBase):
         expected_version = config.get(STATE_VERSION_CONFIG_KEY)
 
         metrics.counter("pg_checkpointer.save_checkpoint.attempts").inc()
+        started = time.perf_counter()
         with metrics.timer("pg_checkpointer.save_checkpoint.duration"):
             try:
                 attempts = 0
@@ -297,10 +301,11 @@ class _PgStateMixin(PgHostBase):
                 )
                 config[STATE_VERSION_CONFIG_KEY] = new_version
                 logger.debug(
-                    "Checkpoint stored for thread_id=%s at version=%s (%d messages)",
+                    "Checkpoint stored for thread_id=%s at version=%s (%d messages) in %.1f ms",
                     thread_id,
                     new_version,
                     len(messages),
+                    (time.perf_counter() - started) * 1000,
                 )
                 metrics.counter("pg_checkpointer.save_checkpoint.success").inc()
                 return state
@@ -315,7 +320,7 @@ class _PgStateMixin(PgHostBase):
                 raise  # another user's thread: nothing was written, the API answers 404
             except Exception as e:
                 metrics.counter("pg_checkpointer.save_checkpoint.error").inc()
-                logger.error(
+                logger.debug(
                     "Failed to store checkpoint for thread_id=%s: %s", thread_id, describe_error(e)
                 )
                 raise StorageError(
@@ -346,6 +351,7 @@ class _PgStateMixin(PgHostBase):
         thread_id, user_id = self._validate_config(config)
 
         logger.debug("Retrieving state for thread_id=%s, user_id=%s", thread_id, user_id)
+        started = time.perf_counter()
 
         try:
             scope_sql, scope_params = self._thread_scope(thread_id, user_id, config)
@@ -364,18 +370,23 @@ class _PgStateMixin(PgHostBase):
             if row:
                 data = loads_jsonb(row["state_data"])
                 logger.debug(
-                    "State found for thread_id=%s at version=%s",
+                    "State loaded from Postgres for thread_id=%s at version=%s in %.1f ms",
                     thread_id,
                     row["version"],
+                    (time.perf_counter() - started) * 1000,
                 )
                 config[STATE_VERSION_CONFIG_KEY] = int(row["version"])
                 return self._deserialize_state_payload(data, thread_id)
 
-            logger.debug("No state found for thread_id=%s", thread_id)
+            logger.debug(
+                "No state in Postgres for thread_id=%s (new thread) after %.1f ms",
+                thread_id,
+                (time.perf_counter() - started) * 1000,
+            )
             return None
 
         except Exception as e:
-            logger.error(
+            logger.debug(
                 "Failed to retrieve state for thread_id=%s: %s", thread_id, describe_error(e)
             )
             raise
@@ -416,9 +427,10 @@ class _PgStateMixin(PgHostBase):
             await self._invalidate_state_cache(thread_id, user_id, retries=1, config=config)
             config.pop(STATE_VERSION_CONFIG_KEY, None)
 
-            logger.debug("State cleared for thread_id=%s", thread_id)
-            return _rows_affected(status)
+            cleared = _rows_affected(status)
+            logger.debug("State cleared for thread_id=%s (%d rows)", thread_id, cleared)
+            return cleared
 
         except Exception as e:
-            logger.error("Failed to clear state for thread_id=%s: %s", thread_id, describe_error(e))
+            logger.debug("Failed to clear state for thread_id=%s: %s", thread_id, describe_error(e))
             raise

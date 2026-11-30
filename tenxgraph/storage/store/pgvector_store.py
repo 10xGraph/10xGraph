@@ -464,7 +464,7 @@ class PgVectorStore(
     async def arelease(self) -> None:
         """Close the pool if this store created it (from ``dsn``); a passed-in pool stays open."""
         if not self._owns_pool:
-            logger.info("PgVectorStore: pool was passed in, leaving it open")
+            logger.debug("PgVectorStore: pool was passed in, leaving it open")
             return
         pool, self._pool = self._pool, None
         if pool is None:
@@ -475,4 +475,4 @@ class PgVectorStore(
             logger.info("PgVectorStore resources released")
         except Exception as e:
             # Cleanup is best effort, as in PgCheckpointer.
-            logger.error("Error closing PgVectorStore pool: %s", describe_error(e))
+            logger.warning("Error closing PgVectorStore pool: %s", describe_error(e))

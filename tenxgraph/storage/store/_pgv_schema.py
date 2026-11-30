@@ -495,7 +495,17 @@ class _PgvSchemaMixin(PgvHostBase):
 
             await self._run(_setup, setup=False)
             self._setup_done = True
-            logger.info("PgVectorStore ready on %s.%s", self.schema, self.table)
+            logger.info(
+                "PgVectorStore ready on %s.%s: collection=%s dims=%s strategy=%s metric=%s "
+                "schema_version=%d",
+                self.schema,
+                self.table,
+                self.collection if isinstance(self.collection, str) else "<per-call>",
+                getattr(self.embedding, "dimension", None),
+                self.retrieval_strategy.value,
+                self.distance_metric.value,
+                CURRENT_SCHEMA_VERSION,
+            )
 
     async def asetup(self) -> Any:
         """Create the extension (when an embedding is set), the table and its indexes.

@@ -174,7 +174,13 @@ class QdrantStore(QdrantReadsMixin):
         # A Qdrant URL can carry credentials, so the log shows it without them.
         shown_url = redact_url(url) if url else url
         logger.info(
-            f"Initialized QdrantStore with config: path={path}, host={host}, url={shown_url}"
+            "QdrantStore initialized: path=%s host=%s url=%s collection=%s dims=%s strategy=%s",
+            path,
+            host,
+            shown_url,
+            self.collection if isinstance(self.collection, str) else "<per-call>",
+            getattr(embedding, "dimension", None),
+            self._default_retrieval_strategy.value,
         )
 
     async def asetup(self) -> Any:
@@ -257,7 +263,7 @@ class QdrantStore(QdrantReadsMixin):
         point = PointStruct(id=record.id, vector=vector, payload=payload)
         await self.client.upsert(collection_name=collection, points=[point])
 
-        logger.debug(f"Stored memory {record.id} in collection {collection}")
+        logger.debug("Stored memory %s in collection %s", record.id, collection)
         return record.id
 
     async def aupdate(
@@ -326,7 +332,7 @@ class QdrantStore(QdrantReadsMixin):
         new_point = PointStruct(id=memory_id, vector=new_vector, payload=updated_payload)
         await self.client.upsert(collection_name=collection, points=[new_point])
 
-        logger.debug(f"Updated memory {memory_id} in collection {collection}")
+        logger.debug("Updated memory %s in collection %s", memory_id, collection)
 
     async def aping(self) -> None:
         """Check the Qdrant server is reachable; raise when it is not.

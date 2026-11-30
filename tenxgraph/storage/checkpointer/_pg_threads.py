@@ -138,7 +138,7 @@ class _PgThreadsMixin(PgHostBase):
             return bool(created)
 
         except Exception as e:
-            logger.error(
+            logger.debug(
                 "Failed to store thread info for thread_id=%s: %s", thread_id, describe_error(e)
             )
             raise e
@@ -185,7 +185,7 @@ class _PgThreadsMixin(PgHostBase):
             return None
 
         except Exception as e:
-            logger.error(
+            logger.debug(
                 "Failed to retrieve thread info for thread_id=%s: %s", thread_id, describe_error(e)
             )
             raise e
@@ -334,7 +334,7 @@ class _PgThreadsMixin(PgHostBase):
             return threads
 
         except Exception as e:
-            logger.error("Failed to list threads for user_id=%s: %s", user_id, describe_error(e))
+            logger.debug("Failed to list threads for user_id=%s: %s", user_id, describe_error(e))
             raise
 
     async def aclean_thread(self, config: dict[str, Any]) -> int:
@@ -394,5 +394,5 @@ class _PgThreadsMixin(PgHostBase):
             return deleted
 
         except Exception as e:
-            logger.error("Failed to clean thread thread_id=%s: %s", thread_id, describe_error(e))
+            logger.debug("Failed to clean thread thread_id=%s: %s", thread_id, describe_error(e))
             raise

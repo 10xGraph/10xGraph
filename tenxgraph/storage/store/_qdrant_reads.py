@@ -1,8 +1,11 @@
 """Read and delete methods of ``QdrantStore``: search, get by id, list, delete, forget."""
 
 import logging
+import time
 from datetime import UTC, datetime
 from typing import Any
+
+from tenxgraph.utils.log_safety import log_safe
 
 from ._qdrant_support import (
     _EXPIRES_FIELD,
@@ -63,6 +66,7 @@ class QdrantReadsMixin(QdrantHelpersMixin):
                 "fixed at collection creation; set it on QdrantStore(distance_metric=...)."
             )
 
+        started = time.perf_counter()
         user_id, _thread_id, collection = self._extract_config_values(config)
         scoped_user_id = self._require_user_id(config, user_id)
         ctx = self._isolation(config)
@@ -100,7 +104,14 @@ class QdrantReadsMixin(QdrantHelpersMixin):
             [self._point_to_search_result(point) for point in response.points], max_tokens
         )
 
-        logger.debug(f"Found {len(results)} memories for query in collection {collection}")
+        logger.debug(
+            "Qdrant search: collection=%s strategy=%s limit=%d hits=%d in %.1f ms",
+            collection,
+            strategy.value,
+            limit,
+            len(results),
+            (time.perf_counter() - started) * 1000,
+        )
         return results
 
     async def aget(
@@ -172,7 +183,7 @@ class QdrantReadsMixin(QdrantHelpersMixin):
 
         results = [self._point_to_search_result(point) for point in points]
 
-        logger.debug(f"Found {len(results)} memories for query in collection {collection}")
+        logger.debug("Qdrant list: collection=%s limit=%d hits=%d", collection, limit, len(results))
         return results
 
     async def adelete(
@@ -198,7 +209,7 @@ class QdrantReadsMixin(QdrantHelpersMixin):
             points_selector=models.PointIdsList(points=[memory_id]),
         )
 
-        logger.debug(f"Deleted memory {memory_id} from collection {collection}")
+        logger.debug("Deleted memory %s from collection %s", memory_id, collection)
 
     async def adelete_expired(self, batch_size: int = 1000, collection: str | None = None) -> int:
         """Delete every expired point in a collection, over all owners; return how many.
@@ -228,7 +239,7 @@ class QdrantReadsMixin(QdrantHelpersMixin):
             await self.client.delete(
                 collection_name=name, points_selector=models.FilterSelector(filter=expired)
             )
-        logger.info("QdrantStore deleted %d expired memories from %s", count, name)
+        logger.debug("QdrantStore deleted %d expired memories from %s", count, name)
         return count
 
     async def aforget_memory(
@@ -271,8 +282,13 @@ class QdrantReadsMixin(QdrantHelpersMixin):
             points_selector=models.FilterSelector(filter=delete_filter or models.Filter(must=[])),
         )
 
-        logger.info(
-            f"Deleted memories for user_id={user_id}, thread_id={thread_id}, "
-            f"memory_type={memory_type}, category={category}, filters={filters} "
-            f"in collection {collection}"
+        logger.debug(
+            "Forgot memories for user_id=%s thread_id=%s memory_type=%s category=%s "
+            "filters=%s in collection %s",
+            user_id,
+            thread_id,
+            memory_type,
+            category,
+            log_safe(filters),
+            collection,
         )

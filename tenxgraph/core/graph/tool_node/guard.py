@@ -146,7 +146,10 @@ class ToolGuard(BeforeInvokeCallback[dict[str, t.Any], dict[str, t.Any]]):
         await self._run_check(name, args, identity)
 
         if _matches(name, self.approval):
+            logger.debug("ToolGuard: tool '%s' needs approval", log_safe(name))
             self._ask_approval(name, args, metadata.get("tool_call_id"))
+            logger.debug("ToolGuard: tool '%s' approved by a reviewer", log_safe(name))
+        logger.debug("ToolGuard: tool '%s' allowed", log_safe(name))
         return input_data
 
     def _identity(self, name: str, config: dict[str, t.Any]) -> Identity | None:

@@ -364,7 +364,7 @@ class _PgAccessMixin(PgHostBase):
             )
 
         except Exception as e:
-            logger.error("Failed to ensure thread exists: %s", describe_error(e))
+            logger.debug("Failed to ensure thread exists: %s", describe_error(e))
             raise
 
     def _deserialize_state_payload(self, data: dict[str, Any], thread_id: Any = None) -> Any:

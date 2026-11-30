@@ -326,8 +326,8 @@ class _PgvWritesMixin(PgvHostBase):
         )
         sql = f"DELETE FROM {self._qualified_table} WHERE {where.sql()}"  # noqa: S608
         await self._run(lambda conn: conn.execute(sql, *params), settings=ctx.settings)
-        logger.info(
-            "Deleted memories for user_id=%s, thread_id=%s in collection %s",
+        logger.debug(
+            "Forgot memories for user_id=%s, thread_id=%s in collection %s",
             owner,
             thread_id,
             collection,
@@ -361,7 +361,7 @@ class _PgvWritesMixin(PgvHostBase):
             deleted += count
             if count < batch_size:
                 break
-        logger.info("PgVectorStore deleted %d expired memories", deleted)
+        logger.debug("PgVectorStore deleted %d expired memories", deleted)
         return deleted
 
     async def abackfill_embeddings(self, batch_size: int = 100) -> int:

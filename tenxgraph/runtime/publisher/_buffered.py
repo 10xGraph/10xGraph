@@ -73,6 +73,13 @@ class BufferedPublisher(BasePublisher):
         self._full: asyncio.Event | None = None
         self._lock: asyncio.Lock | None = None
         self._warned_at = 0.0
+        logger.info(
+            "%s ready: queue_size=%d batch_size=%d flush_interval_ms=%d",
+            type(self).__name__,
+            self.queue_size,
+            self.batch_size,
+            round(self.flush_interval * 1000),
+        )
 
     @abstractmethod
     async def publish_batch(self, events: list[EventModel]) -> Any:
@@ -165,20 +172,28 @@ class BufferedPublisher(BasePublisher):
             return
         timeout = _setting(self.config, "publish_timeout", 0) or None
         attrs = {"publisher": type(self).__name__}
+        started = time.perf_counter()
         try:
             with metrics.timer("tenxgraph.publish.duration", attributes=attrs):
                 await asyncio.wait_for(self.publish_batch(batch), timeout=timeout)
             metrics.counter("tenxgraph.publish.batches").inc(1, attrs)
             metrics.counter("tenxgraph.publish.events").inc(len(batch), attrs)
+            logger.debug(
+                "%s sent %d events in %.1f ms (%d still queued)",
+                type(self).__name__,
+                len(batch),
+                (time.perf_counter() - started) * 1000,
+                len(self._queue),
+            )
         except TimeoutError:
-            logger.error(
+            logger.warning(
                 "Publishing a batch of %d events timed out after %ss; batch dropped",
                 len(batch),
                 timeout,
             )
             metrics.counter("tenxgraph.publish.dropped").inc(len(batch), attrs)
         except Exception as e:
-            logger.error("Failed to publish a batch of %d events: %s", len(batch), e)
+            logger.warning("Failed to publish a batch of %d events (dropped): %s", len(batch), e)
             metrics.counter("tenxgraph.publish.dropped").inc(len(batch), attrs)
 
     def _drop(self, reason: str) -> None:

@@ -157,7 +157,7 @@ async def _stop_work(
     message: str,
 ) -> None:
     """Cancel ``task`` for a stop, then raise. A hard cancel that arrived meanwhile wins."""
-    logger.info("%s; cancelling it", message)
+    logger.debug("%s; cancelling the work", message)
     await _cancel_and_wait(task)
     if run is not None and run.cancel_requested:
         raise asyncio.CancelledError()

@@ -374,9 +374,12 @@ class Agent(
                         "fallback_models."
                     )
 
-        logger.info(
-            f"Agent initialized: model={self.model}, provider={self.provider}, "
-            f"output_type={self.output_type}, has_tools={self._tool_node is not None}"
+        logger.debug(
+            "Agent initialized: model=%s, provider=%s, output_type=%s, has_tools=%s",
+            self.model,
+            self.provider,
+            self.output_type,
+            self._tool_node is not None,
         )
 
         # Memory setup (via mixin) runs before skills so a memory-only Agent can

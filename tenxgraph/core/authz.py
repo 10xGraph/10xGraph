@@ -22,12 +22,15 @@ the run: every copy of the config that leaves it (events, callbacks, logs) goes 
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Iterator, Sequence
 from enum import StrEnum
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, SecretStr, StringConstraints
 
+
+logger = logging.getLogger("tenxgraph.authz")
 
 CREDENTIAL_KEY = "credential"
 
@@ -67,7 +70,10 @@ class Identity(BaseModel):
         if self.permissions is None or "*" in self.permissions:
             return True
         resource = permission.split(":", 1)[0]
-        return permission in self.permissions or f"{resource}:*" in self.permissions
+        allowed = permission in self.permissions or f"{resource}:*" in self.permissions
+        if not allowed:
+            logger.debug("Permission %s denied for user %s", permission, self.user_id)
+        return allowed
 
     def _view(self) -> dict[str, Any]:
         return {**self.claims, **self.tenant, "user_id": self.user_id}

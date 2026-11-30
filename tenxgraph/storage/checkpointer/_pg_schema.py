@@ -514,12 +514,11 @@ class _PgSchemaMixin(PgHostBase):
             Any: True if setup completed.
         """
         logger.info(
-            "Setting up PgCheckpointer (async)",
-            extra={
-                "id_type": self.id_type.value,
-                "user_id_type": self.user_id_type.value,
-                "schema": self.schema,
-            },
+            "Setting up PgCheckpointer: schema=%s id_type=%s user_id_type=%s schema_version=%d",
+            self.schema,
+            self.id_type.value,
+            self.user_id_type.value,
+            self._get_current_schema_version(),
         )
         await self._initialize_schema()
         logger.info("PgCheckpointer setup completed")

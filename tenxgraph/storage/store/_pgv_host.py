@@ -36,6 +36,7 @@ if TYPE_CHECKING:
         embedding: BaseEmbedding | None
         schema: str
         table: str
+        collection: str | Callable[[dict[str, Any]], str]
         text_search_config: str
         on_embedding_error: Literal["fallback", "raise"]
         distance_metric: DistanceMetric

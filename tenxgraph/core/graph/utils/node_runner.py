@@ -9,6 +9,7 @@ call (``converter.invoke()``); under stream it reads ``converter.stream()``.
 
 import inspect
 import logging
+import time
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
 from typing import Any
@@ -78,7 +79,8 @@ class NodeRunner:
             # Internal pseudo-nodes: no user callbacks and no node events.
             yield NodeResult(state)
             return
-        logger.info("Executing node '%s'", self.name)
+        started = time.perf_counter()
+        logger.debug("Node '%s' started", self.name)
         if isinstance(self.func, ToolNode):
             steps = self._run_tools(config, state, streaming)
         elif isinstance(self.func, BaseAgent):
@@ -89,13 +91,17 @@ class NodeRunner:
             async for item in steps:
                 yield item
         except Exception as e:
-            logger.exception("Node '%s' execution failed: %s", self.name, e)
+            logger.exception(
+                "Node '%s' failed after %.3fs: %s", self.name, time.perf_counter() - started, e
+            )
             raise NodeError(
                 message=f"Error in node '{self.name}': {e!s}",
                 error_code="NODE_001",
                 context={"node_name": self.name, "error_type": type(e).__name__},
             ) from e
-        logger.info("Node '%s' execution completed successfully", self.name)
+        logger.debug(
+            "Node '%s' ended: status=ok, duration=%.3fs", self.name, time.perf_counter() - started
+        )
 
     async def _run_tools(
         self, config: dict[str, Any], state: AgentState, streaming: bool
@@ -239,12 +245,10 @@ class NodeRunner:
         node span with the error; event consumers see ``run.failed``).
         """
         kind = "Agent" if isinstance(self.func, BaseAgent) else "Function"
-        logger.warning(
-            "Node '%s' execution failed, executing error callbacks: %s", self.name, error
-        )
+        logger.debug("Node '%s' failed, running on_error callbacks: %s", self.name, error)
         recovery = await callback_mgr.execute_on_error(context, input_data, error)
         if not isinstance(recovery, Message):
-            logger.error("Node '%s' could not recover from error", self.name)
+            logger.debug("Node '%s': no on_error callback recovered the error", self.name)
             event.event_type = EventType.ERROR
             event.metadata["status"] = event.content = f"{kind} execution failed: {error}"
             event.data["error"] = str(error)
@@ -252,7 +256,11 @@ class NodeRunner:
             event.content_type = [ContentType.ERROR, ContentType.STATE]
             publish_event(event)
             raise error
-        logger.info("Node '%s' recovered from error using callback result", self.name)
+        logger.warning(
+            "Node '%s' failed (%s) and an on_error callback recovered it",
+            self.name,
+            type(error).__name__,
+        )
         return recovery
 
     def _stamp_node_name(self, messages: list[Message]) -> None:

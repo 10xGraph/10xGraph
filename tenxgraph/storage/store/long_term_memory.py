@@ -28,6 +28,7 @@ from injectq import InjectQ
 from tenxgraph.storage.store.base_store import BaseStore
 from tenxgraph.storage.store.store_schema import MemorySearchResult, MemoryType
 from tenxgraph.utils.background_task_manager import BackgroundTaskManager
+from tenxgraph.utils.log_safety import log_safe
 
 
 logger = logging.getLogger("tenxgraph.store.long_term_memory")
@@ -230,9 +231,9 @@ async def _do_write(  # noqa: PLR0911, PLR0913
         if memory_key:
             existing = await _find_duplicate_by_key(store, cfg, memory_key, mem_type)
             if existing:
-                logger.info(
+                logger.debug(
                     "Updating existing memory by key '%s' (id=%s)",
-                    memory_key,
+                    log_safe(memory_key),
                     existing.id,
                 )
                 await store.aupdate(cfg, str(existing.id), content, metadata=metadata, **provenance)
@@ -245,7 +246,7 @@ async def _do_write(  # noqa: PLR0911, PLR0913
         # --- Strategy 2: similarity-based dedup (catch identical text) ---
         existing = await _find_duplicate_by_similarity(store, cfg, content, mem_type)
         if existing:
-            logger.info(
+            logger.debug(
                 "Skipping duplicate memory (score=%.3f, id=%s)",
                 existing.score,
                 existing.id,

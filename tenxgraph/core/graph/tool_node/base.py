@@ -24,6 +24,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import sys
+import time
 import typing as t
 
 from injectq import Inject
@@ -198,7 +199,7 @@ class ToolNode(
             ```
         """
         tools = list(tools)
-        logger.info("Initializing ToolNode with %d tools", len(tools))
+        logger.debug("Initializing ToolNode with %d tools", len(tools))
 
         if client is not None:
             # Read flags dynamically so tests can patch tenxgraph.graph.tool_node.HAS_*
@@ -284,7 +285,7 @@ class ToolNode(
         if not callable(tool):
             raise TypeError("ToolNode.add_tool() only accepts callables")
         self._register(tool)
-        logger.debug(f"Added tool '{tool.__name__}' to ToolNode")
+        logger.debug("Added tool '%s' to ToolNode", log_safe(tool.__name__))
 
     async def _all_tools_async(
         self,
@@ -481,14 +482,17 @@ class ToolNode(
     ) -> dict[str, t.Any] | Message:
         """Route one tool call (remote, MCP, local, unknown); ``invoke`` and ``stream`` share it."""
         callback_manager = fresh(callback_manager)
-        logger.info("Executing tool '%s' with %d arguments", log_safe(name), len(args))
-        logger.debug("Tool arguments: %s", args)
+        logger.debug("Executing tool '%s' with %d arguments", log_safe(name), len(args))
+        if logger.isEnabledFor(logging.DEBUG):
+            logger.debug("Tool arguments: %s", log_safe(args))
+        started = time.perf_counter()
 
         # Local and MCP executors publish the tool's events; only the remote and unknown
         # cases, which run nothing here, publish from this layer.
         if self._is_remote_call(name, config):
             publish_event(tool_start_event(config, name, args, tool_call_id, is_remote=True))
             # The client runs this tool, so the graph is interrupted here.
+            logger.debug("Tool '%s' is a client tool; interrupting for the client", log_safe(name))
             return Message(
                 content=[RemoteToolCallBlock(id=tool_call_id, name=name, args=args)],
                 role="tool",
@@ -496,24 +500,35 @@ class ToolNode(
             )
 
         if name in self.mcp_tools:
-            return clean_unstorable(
+            result = clean_unstorable(
                 await self._mcp_execute(name, args, tool_call_id, config, callback_manager)
             )
-
-        if name in self._funcs:
-            return clean_unstorable(
+        elif name in self._funcs:
+            result = clean_unstorable(
                 await self._internal_execute(
                     name, args, tool_call_id, config, state, callback_manager, emit=emit
                 )
             )
+        else:
+            result = self._unknown_tool(name, args, tool_call_id, config)
 
-        return self._unknown_tool(name, args, tool_call_id, config)
+        if logger.isEnabledFor(logging.DEBUG):
+            blocks = result.content if isinstance(result, Message) else []
+            failed = any(getattr(b, "is_error", False) for b in blocks)
+            logger.debug(
+                "Tool '%s' ended: duration=%.0fms, status=%s",
+                log_safe(name),
+                (time.perf_counter() - started) * 1000.0,
+                "error" if failed else "ok",
+            )
+        return result
 
     def _unknown_tool(
         self, name: str, args: dict, tool_call_id: str, config: dict[str, t.Any]
     ) -> Message:
         """Publish START and ERROR for a tool that is not registered, and build its result."""
         error_msg = f"Tool '{name}' not found."
+        logger.warning("Tool '%s' is not registered in this ToolNode", log_safe(name))
         event = tool_start_event(config, name, args, tool_call_id)
         publish_event(event)
         publish_tool_end(event, "Tool not found", error=error_msg, event_type=EventType.ERROR)
