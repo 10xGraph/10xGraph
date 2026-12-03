@@ -330,6 +330,9 @@ class StructuredOutputAgent[StateT: AgentState](_PrebuiltGraph[StateT]):
         publisher: Optional publisher for streaming/events.
         id_generator: ID generation strategy.
         container: InjectQ DI container.
+        model_registry: Named model configs shared by the inner ``Agent`` instances.
+            When set, ``model`` names a registry entry.
+        model_config_key: Key in ``config`` that selects a registry entry per call.
         **agent_kwargs: Extra keyword arguments forwarded to the inner
             ``Agent`` instances (e.g. ``provider``, ``temperature``,
             ``reasoning_config``, ``retry_config``).
@@ -362,6 +365,8 @@ class StructuredOutputAgent[StateT: AgentState](_PrebuiltGraph[StateT]):
         memory: MemoryConfig | None = None,
         retry_config: Any = True,
         fallback_models: list[str | tuple[str, str]] | None = None,
+        model_registry: dict[str, dict[str, Any]] | None = None,
+        model_config_key: str = "model",
         multimodal_config: MultimodalConfig | None = None,
         **agent_kwargs: Any,
     ):
@@ -383,6 +388,8 @@ class StructuredOutputAgent[StateT: AgentState](_PrebuiltGraph[StateT]):
         self._memory = memory
         self._retry_config = retry_config
         self._fallback_models = fallback_models
+        self._model_registry = model_registry
+        self._model_config_key = model_config_key
         self._multimodal_config = multimodal_config
         self._agent_kwargs = agent_kwargs
 
@@ -423,6 +430,8 @@ class StructuredOutputAgent[StateT: AgentState](_PrebuiltGraph[StateT]):
             memory=self._memory,
             retry_config=self._retry_config,
             fallback_models=self._fallback_models,
+            model_registry=self._model_registry,
+            model_config_key=self._model_config_key,
             multimodal_config=self._multimodal_config,
             **extra,
             **self._agent_kwargs,
@@ -441,6 +450,8 @@ class StructuredOutputAgent[StateT: AgentState](_PrebuiltGraph[StateT]):
             memory=self._memory,
             retry_config=self._retry_config,
             fallback_models=self._fallback_models,
+            model_registry=self._model_registry,
+            model_config_key=self._model_config_key,
             multimodal_config=self._multimodal_config,
             output_schema=self._output_schema,
             **self._agent_kwargs,
@@ -459,6 +470,8 @@ class StructuredOutputAgent[StateT: AgentState](_PrebuiltGraph[StateT]):
             memory=self._memory,
             retry_config=self._retry_config,
             fallback_models=self._fallback_models,
+            model_registry=self._model_registry,
+            model_config_key=self._model_config_key,
             output_schema=self._output_schema,
             **self._agent_kwargs,
         )

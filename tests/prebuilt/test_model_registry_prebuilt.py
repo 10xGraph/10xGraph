@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import json
 from types import SimpleNamespace
 from typing import Any
@@ -16,11 +17,14 @@ from tenxgraph.core.graph.agent import Agent
 from tenxgraph.core.state import AgentState, Message
 from tenxgraph.prebuilt.agent import (
     PlanActReflectAgent,
+    RAGAgent,
     ReactAgent,
     StructuredOutputAgent,
     SupervisorTeamAgent,
+    SwarmAgent,
 )
 from tenxgraph.prebuilt.agent.supervisor_team import WorkerConfig
+from tenxgraph.prebuilt.agent.swarm import SwarmMemberConfig
 from tenxgraph.storage.checkpointer import InMemoryCheckpointer
 from tenxgraph.utils.constants import END
 
@@ -130,6 +134,32 @@ class TestGraphInfo:
         ).compile()
         assert _info_models(compiled) == {"SUPERVISOR": EXPECTED, "RESPOND": EXPECTED}
 
+    def test_supervisor_worker_registry_listed(self):
+        worker = Agent(model="openai", model_registry=REGISTRY)
+        compiled = SupervisorTeamAgent(
+            supervisor_model="gpt-5-mini",
+            workers={"W": WorkerConfig(description="d", agent=worker)},
+        ).compile()
+        assert _info_models(compiled) == {"W": EXPECTED}
+
+    def test_rag_synthesize_listed(self):
+        compiled = RAGAgent(
+            store=MagicMock(), agent=Agent(model="openai", model_registry=REGISTRY)
+        ).compile()
+        assert _info_models(compiled) == {"SYNTHESIZE": EXPECTED}
+
+    def test_swarm_member_listed(self):
+        compiled = SwarmAgent(
+            members={
+                "A": SwarmMemberConfig(
+                    agent=Agent(model="openai", model_registry=REGISTRY), can_handoff_to=["B"]
+                ),
+                "B": SwarmMemberConfig(agent=Agent(model="gpt-5-mini")),
+            },
+            entry="A",
+        ).compile()
+        assert _info_models(compiled) == {"A": EXPECTED}
+
 
 class TestPrebuiltPassthrough:
     def test_react(self):
@@ -232,3 +262,13 @@ class TestUnknownModelBeforeRun:
                 (plain, {"thread_id": "c", "model": "gpt-4o"}),
             ):
                 await target.ainvoke(self._input(), config)
+
+
+@pytest.mark.parametrize(
+    "cls",
+    [ReactAgent, PlanActReflectAgent, StructuredOutputAgent, SupervisorTeamAgent],
+)
+async def test_registry_params_are_explicit_in_signature(cls):
+    params = inspect.signature(cls).parameters
+    assert "model_registry" in params
+    assert "model_config_key" in params

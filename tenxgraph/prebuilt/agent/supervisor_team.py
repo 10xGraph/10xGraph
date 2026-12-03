@@ -448,11 +448,16 @@ class SupervisorTeamAgent[StateT: AgentState](_PrebuiltGraph[StateT]):
         publisher: Optional event publisher.
         id_generator: ID generation strategy.
         container: InjectQ dependency-injection container.
+        model_registry: Named model entries for the supervisor and respond
+            agents (see :class:`~tenxgraph.core.graph.agent.Agent`).  Workers
+            carry their own registry on their own ``Agent``.
+        model_config_key: Run-config key that picks a registry name
+            (default ``"model"``).
         **supervisor_kwargs: Extra keyword arguments forwarded to the supervisor
             ``Agent`` only (e.g. ``provider``, ``temperature``, ``retry_config``).
     """
 
-    def __init__(
+    def __init__(  # noqa: PLR0913
         self,
         supervisor_model: str,
         workers: dict[str, WorkerConfig],
@@ -463,6 +468,9 @@ class SupervisorTeamAgent[StateT: AgentState](_PrebuiltGraph[StateT]):
         publisher: BasePublisher | list[BasePublisher] | None = None,
         id_generator: BaseIDGenerator = DefaultIDGenerator(),
         container: InjectQ | None = None,
+        *,
+        model_registry: dict[str, dict[str, Any]] | None = None,
+        model_config_key: str = "model",
         **supervisor_kwargs: Any,
     ):
         if not workers:
@@ -476,6 +484,8 @@ class SupervisorTeamAgent[StateT: AgentState](_PrebuiltGraph[StateT]):
         self._supervisor_model = supervisor_model
         self._workers = workers
         self._max_rounds = max_rounds
+        self._model_registry = model_registry
+        self._model_config_key = model_config_key
         self._supervisor_kwargs = supervisor_kwargs
 
         # Resolve system prompt (auto-generated or user-supplied).
@@ -502,6 +512,8 @@ class SupervisorTeamAgent[StateT: AgentState](_PrebuiltGraph[StateT]):
         return Agent(
             model=self._supervisor_model,
             system_prompt=self._supervisor_system_prompt,
+            model_registry=self._model_registry,
+            model_config_key=self._model_config_key,
             **self._supervisor_kwargs,
         )
 
@@ -510,6 +522,8 @@ class SupervisorTeamAgent[StateT: AgentState](_PrebuiltGraph[StateT]):
         return Agent(
             model=self._supervisor_model,
             system_prompt=_build_respond_prompt(self._workers),
+            model_registry=self._model_registry,
+            model_config_key=self._model_config_key,
             **self._supervisor_kwargs,
         )
 
