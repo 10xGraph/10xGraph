@@ -88,6 +88,26 @@ async def test_known_targets_keep_existing_edge_representation(caplog, mapped):
 
 
 @pytest.mark.asyncio
+async def test_empty_static_target_is_omitted_from_export(caplog):
+    graph = StateGraph(AgentState())
+    graph.add_node("A", noop)
+    graph.set_entry_point("A")
+    graph.add_edge("A", END)
+    graph.add_edge("A", "")
+
+    with caplog.at_level(logging.WARNING, logger="tenxgraph.graph"):
+        async with graph.compile(checkpointer=InMemoryCheckpointer()) as compiled:
+            exported = compiled.generate_graph()
+
+    assert [(e["source"], e["target"]) for e in exported["edges"]] == [
+        (START, "A"),
+        ("A", END),
+    ]
+    assert exported["conditional_edges"] == []
+    assert not caplog.records
+
+
+@pytest.mark.asyncio
 async def test_warning_is_emitted_once_per_unknown_edge(caplog):
     graph = StateGraph(AgentState())
     graph.add_node("A", noop).add_node("B", noop)
