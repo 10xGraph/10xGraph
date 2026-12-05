@@ -4,6 +4,7 @@ import logging
 
 import pytest
 
+from tenxgraph.core.exceptions import GraphError
 from tenxgraph.core.graph import StateGraph
 from tenxgraph.core.state import AgentState, Message
 from tenxgraph.storage.checkpointer import InMemoryCheckpointer
@@ -87,17 +88,28 @@ async def test_known_targets_keep_existing_edge_representation(caplog, mapped):
     assert not caplog.records
 
 
-@pytest.mark.asyncio
-async def test_empty_static_target_is_omitted_from_export(caplog):
+def test_compile_rejects_an_empty_static_target():
     graph = StateGraph(AgentState())
     graph.add_node("A", noop)
     graph.set_entry_point("A")
     graph.add_edge("A", END)
     graph.add_edge("A", "")
 
-    with caplog.at_level(logging.WARNING, logger="tenxgraph.graph"):
-        async with graph.compile(checkpointer=InMemoryCheckpointer()) as compiled:
-            exported = compiled.generate_graph()
+    with pytest.raises(GraphError, match="Edge from 'A' has an empty target"):
+        graph.compile(checkpointer=InMemoryCheckpointer())
+
+
+@pytest.mark.asyncio
+async def test_graph_export_skips_an_edge_to_a_missing_node(caplog):
+    graph = StateGraph(AgentState())
+    graph.add_node("A", noop)
+    graph.set_entry_point("A")
+    graph.add_edge("A", END)
+
+    async with graph.compile(checkpointer=InMemoryCheckpointer()) as compiled:
+        # The compiled graph still references the builder after validation.
+        graph.add_edge("A", "missing")
+        exported = compiled.generate_graph()
 
     assert [(e["source"], e["target"]) for e in exported["edges"]] == [
         (START, "A"),
