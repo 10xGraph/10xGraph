@@ -4,9 +4,10 @@ Server tools run on Anthropic's infrastructure: you declare them in ``tools``
 and the results arrive as content blocks in the same response. There is no
 client-side execution loop, so they never reach agentflow's ``ToolNode``.
 
-Tool ``type`` strings are dated and model-gated. The builders here pick the
-right variant for the model rather than making callers memorise which dated
-string a given model accepts.
+Tool ``type`` strings are dated. The builders return the dynamic-filtering
+variant by default; pass ``basic=True`` for the older basic variant that older
+models and Vertex AI need. Which models accept which variant is the
+developer's responsibility.
 """
 
 from __future__ import annotations
@@ -14,24 +15,8 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from .anthropic_request import bare_model_id
-
 
 logger = logging.getLogger("tenxgraph.agent.anthropic")
-
-# Models supporting the dynamic-filtering web tool variants.
-_DYNAMIC_FILTER_MODELS = frozenset(
-    {
-        "claude-fable-5",
-        "claude-mythos-5",
-        "claude-opus-5",
-        "claude-opus-4-8",
-        "claude-opus-4-7",
-        "claude-opus-4-6",
-        "claude-sonnet-5",
-        "claude-sonnet-4-6",
-    }
-)
 
 WEB_SEARCH_DYNAMIC = "web_search_20260209"
 WEB_SEARCH_BASIC = "web_search_20250305"
@@ -44,23 +29,19 @@ CODE_EXECUTION = "code_execution_20260521"
 # package is imported by this one, so the dependency only runs one way.
 
 
-def _supports_dynamic_filtering(model: str) -> bool:
-    return bare_model_id(model) in _DYNAMIC_FILTER_MODELS
-
-
 def web_search_tool(
-    model: str,
     *,
+    basic: bool = False,
     max_uses: int | None = None,
     allowed_domains: list[str] | None = None,
     blocked_domains: list[str] | None = None,
     user_location: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Build a ``web_search`` server tool definition for *model*.
+    """Build a ``web_search`` server tool definition.
 
-    Newer models get the dynamic-filtering variant, which runs code execution
-    under the hood. Do **not** also declare a separate ``code_execution`` tool
-    alongside it: two execution environments confuse the model.
+    The default is the dynamic-filtering variant, which runs code execution
+    under the hood; ``basic=True`` selects the basic variant. Do **not** also declare a separate
+    ``code_execution`` tool alongside it: two execution environments confuse the model.
 
     ``allowed_domains`` and ``blocked_domains`` are mutually exclusive.
     """
@@ -68,7 +49,7 @@ def web_search_tool(
         raise ValueError("web_search accepts allowed_domains or blocked_domains, never both.")
 
     tool: dict[str, Any] = {
-        "type": WEB_SEARCH_DYNAMIC if _supports_dynamic_filtering(model) else WEB_SEARCH_BASIC,
+        "type": WEB_SEARCH_BASIC if basic else WEB_SEARCH_DYNAMIC,
         "name": "web_search",
     }
     if max_uses is not None:
@@ -83,23 +64,24 @@ def web_search_tool(
 
 
 def web_fetch_tool(
-    model: str,
     *,
+    basic: bool = False,
     max_uses: int | None = None,
     allowed_domains: list[str] | None = None,
     blocked_domains: list[str] | None = None,
     citations: dict[str, Any] | None = None,
     max_content_tokens: int | None = None,
 ) -> dict[str, Any]:
-    """Build a ``web_fetch`` server tool definition for *model*.
+    """Build a ``web_fetch`` server tool definition.
 
     Web fetch only retrieves URLs already present in the conversation.
+    ``basic=True`` selects the basic variant.
     """
     if allowed_domains and blocked_domains:
         raise ValueError("web_fetch accepts allowed_domains or blocked_domains, never both.")
 
     tool: dict[str, Any] = {
-        "type": WEB_FETCH_DYNAMIC if _supports_dynamic_filtering(model) else WEB_FETCH_BASIC,
+        "type": WEB_FETCH_BASIC if basic else WEB_FETCH_DYNAMIC,
         "name": "web_fetch",
     }
     if max_uses is not None:

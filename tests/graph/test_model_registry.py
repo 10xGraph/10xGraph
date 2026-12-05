@@ -295,7 +295,25 @@ class TestEntrySettings:
         assert (a["llm_kwargs"]["temperature"], a["llm_kwargs"]["max_tokens"]) == (0.9, 50)
         assert a["reasoning"] == {"effort": "high"}
         assert (b["llm_kwargs"]["temperature"], b["llm_kwargs"]["max_tokens"]) == (0.1, 50)
-        assert b["reasoning"] == {"effort": "minimal"}  # the Agent default, per provider
+        assert b["reasoning"] is None  # the Agent set none
+
+    @pytest.mark.parametrize("value", [True, False])
+    def test_bool_reasoning_in_entry_raises(self, created, value):
+        registry = {"a": {"model": "gpt-4o", "reasoning_config": value}}
+        with pytest.raises(TypeError, match="effort"):
+            _agent(model="a", model_registry=registry)
+
+    async def test_entry_dict_wins_over_agent_dict(self, created, calls):
+        registry = {
+            "a": {"model": "gpt-4o", "reasoning_config": {"effort": "high"}},
+            "b": {"model": "gpt-4o-mini"},
+        }
+        agent = _agent(model="a", model_registry=registry, reasoning_config={"effort": "low"})
+        await _run(agent, {})
+        await _run(agent, {"model": "b"})
+        a, b = calls
+        assert a["reasoning"] == {"effort": "high"}
+        assert b["reasoning"] == {"effort": "low"}
 
     async def test_agent_default_filtered_per_entry_sdk(self, created):
         """``user`` is an OpenAI chat parameter; Google's config has no such field."""

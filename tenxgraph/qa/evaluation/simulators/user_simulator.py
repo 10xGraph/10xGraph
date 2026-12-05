@@ -180,7 +180,7 @@ class UserSimulator:
     def __init__(
         self,
         model: str = "gemini/gemini-2.5-flash",
-        temperature: float = 0.7,
+        temperature: float | None = None,
         max_turns: int = 10,
         config: UserSimulatorConfig | None = None,
         criteria: list[BaseCriterion] | None = None,

@@ -16,7 +16,6 @@ from tenxgraph.utils.media_scheme import parse_data_uri
 from .constants import (
     CALL_EXCLUDED_KWARGS,
     GOOGLE_THINKING_BUDGET_BY_EFFORT,
-    reasoning_for,
 )
 from .sdk_kwargs import filter_kwargs
 
@@ -434,8 +433,8 @@ class AgentGoogleMixin:
             if function_declarations:
                 config_kwargs["tools"] = [types.Tool(function_declarations=function_declarations)]
 
-        reasoning = reasoning_for(self, "google")
-        if reasoning and isinstance(reasoning, dict) and text_like_output and not structured_output:
+        reasoning = getattr(self, "reasoning_config", None)
+        if reasoning and isinstance(reasoning, dict) and text_like_output:
             thinking_kwargs: dict[str, Any] = {"include_thoughts": True}
             budget = reasoning.get("thinking_budget")
             effort = reasoning.get("effort")

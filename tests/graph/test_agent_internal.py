@@ -932,6 +932,35 @@ class TestBuildGoogleConfig:
         assert thinking_kwargs.get("thinking_level") == "minimal"
         assert "thinking_budget" not in thinking_kwargs
 
+    def test_output_schema_keeps_reasoning_thinking_config(self):
+        agent = _make_google_agent()
+        agent.reasoning_config = {"effort": "medium"}
+        agent.output_type = "text"
+        agent.output_schema = {"type": "object"}
+
+        thinking_kwargs: dict = {}
+        types_mock = _build_google_types_mock()
+        types_mock.ThinkingConfig = lambda **kw: (thinking_kwargs.update(kw) or MagicMock())
+        types_mock.GenerateContentConfig = _with_fields(lambda **kw: MagicMock())
+        with _google_types_patch(types_mock):
+            agent._build_google_config("system", None, {})
+        assert thinking_kwargs.get("thinking_budget") == 8192
+
+    @pytest.mark.asyncio
+    async def test_output_schema_call_has_schema_and_thinking_config(self):
+        agent = _make_google_agent()
+        agent.reasoning_config = {"effort": "medium"}
+        agent.output_type = "text"
+        agent.output_schema = {"type": "object"}
+
+        types_mock = _build_google_types_mock()
+        with patch.object(agent, "_convert_to_google_format", return_value=(None, [])), \
+             _google_types_patch(types_mock):
+            await agent._call_google([{"role": "user", "content": "hi"}], stream=False)
+        config = agent.client.aio.models.generate_content.call_args.kwargs["config"]
+        assert config.response_schema == {"type": "object"}
+        assert config.thinking_config.thinking_budget == 8192
+
 
 class TestConvertToGoogleFormatThoughtSignature:
     """Tests for thought_signature handling in _convert_to_google_format."""
@@ -2014,25 +2043,36 @@ class TestAgentInit:
 
     # ── reasoning config normalization ────────────────────────────────────
 
-    def test_default_sentinel_produces_lowest_openai_effort(self):
-        with patch.object(Agent, "_create_client", return_value=MagicMock()):
-            agent = Agent(model="gpt-4o", provider="openai")
-        assert agent.reasoning_config == {"effort": "minimal"}
-
-    def test_true_produces_lowest_effort_per_provider(self):
-        expected = {"openai": "minimal", "anthropic": "low", "google": "low"}
+    def test_omitted_reasoning_is_none_on_every_provider(self):
         models = {"openai": "gpt-4o", "anthropic": "claude-opus-5", "google": "gemini-2.5-flash"}
-        for provider, effort in expected.items():
+        for provider, model in models.items():
             with patch.object(Agent, "_create_client", return_value=MagicMock()):
-                agent = Agent(model=models[provider], provider=provider, reasoning_config=True)
-            want = {"effort": effort}
-            if provider == "anthropic":
-                want["display"] = "summarized"
-            assert agent.reasoning_config == want, provider
+                agent = Agent(model=model, provider=provider)
+            assert agent.reasoning_config is None, provider
 
-    def test_default_google_request_uses_lowest_budget(self):
+    @pytest.mark.parametrize("value", [True, False])
+    def test_bool_reasoning_raises_type_error(self, value):
+        with patch.object(Agent, "_create_client", return_value=MagicMock()):
+            with pytest.raises(TypeError, match="effort"):
+                Agent(model="gpt-4o", provider="openai", reasoning_config=value)
+
+    def test_omitted_google_request_sends_no_thinking(self):
         with patch.object(Agent, "_create_client", return_value=_make_google_client_mock()):
-            agent = Agent(model="gemini-2.5-flash", provider="google", reasoning_config=True)
+            agent = Agent(model="gemini-2.5-flash", provider="google")
+
+        thinking_kwargs: dict = {}
+        types_mock = _build_google_types_mock()
+        types_mock.ThinkingConfig = lambda **kw: (thinking_kwargs.update(kw) or MagicMock())
+        types_mock.GenerateContentConfig = _with_fields(lambda **kw: MagicMock())
+        with _google_types_patch(types_mock):
+            agent._build_google_config("system", None, {})
+        assert thinking_kwargs == {}
+
+    def test_google_effort_low_maps_to_budget(self):
+        with patch.object(Agent, "_create_client", return_value=_make_google_client_mock()):
+            agent = Agent(
+                model="gemini-2.5-flash", provider="google", reasoning_config={"effort": "low"}
+            )
 
         thinking_kwargs: dict = {}
         types_mock = _build_google_types_mock()
@@ -2043,17 +2083,15 @@ class TestAgentInit:
         assert thinking_kwargs.get("thinking_budget") == 512
         assert thinking_kwargs.get("include_thoughts") is True
 
-    def test_default_anthropic_request_uses_low_effort(self):
+    def test_omitted_anthropic_request_sends_no_thinking(self):
         with patch.object(Agent, "_create_client", return_value=MagicMock()):
             agent = Agent(model="claude-opus-5", provider="anthropic")
         _, kwargs = agent._build_anthropic_request([{"role": "user", "content": "hi"}])
-        assert kwargs["thinking"] == {"type": "adaptive", "display": "summarized"}
-        assert kwargs["output_config"] == {"effort": "low"}
+        assert "thinking" not in kwargs and "output_config" not in kwargs
 
-    def test_default_resolved_for_cross_provider_fallback(self):
-        """A fallback on another provider gets that provider's lowest effort."""
+    def test_fallback_on_another_provider_keeps_the_agent_dict(self):
         with patch.object(Agent, "_create_client", return_value=MagicMock()):
-            agent = Agent(model="gpt-4o", provider="openai")
+            agent = Agent(model="gpt-4o", provider="openai", reasoning_config={"effort": "low"})
         bound = agent._bind_attempt("claude-opus-5", "anthropic", MagicMock(), None)
         _, kwargs = bound._build_anthropic_request([{"role": "user", "content": "hi"}])
         assert kwargs["output_config"] == {"effort": "low"}

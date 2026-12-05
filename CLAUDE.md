@@ -147,7 +147,8 @@ prefix (`"anthropic.claude-opus-5"`); it is preserved, not stripped. Install wit
 
 Anthropic-specific request behaviour, all handled by the provider and not the caller:
 `max_tokens` is required and defaulted (16000 non-streaming, 64000 streaming);
-`temperature`/`top_p`/`top_k` are stripped for models that reject them with a 400;
+`temperature`/`top_p`/`top_k` are dropped with a warning (the `anthropic` SDK 1.x has no
+such parameters);
 `reasoning_config={"effort": ...}` maps to `thinking={"type": "adaptive"}` plus
 `output_config.effort`, and `budget_tokens` is never emitted; a trailing assistant turn is
 dropped because prefill 400s on current models. `output_type` is limited to `text` and

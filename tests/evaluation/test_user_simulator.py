@@ -35,7 +35,7 @@ async def test_user_simulator_init():
     # 1. Init with defaults
     sim = UserSimulator()
     assert sim.model == "gemini/gemini-2.5-flash"
-    assert sim.temperature == 0.7
+    assert sim.temperature is None
     assert sim.max_turns == 10
     assert sim.api_style == "responses"
 

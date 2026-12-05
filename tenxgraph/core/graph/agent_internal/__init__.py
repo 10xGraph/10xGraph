@@ -4,7 +4,7 @@ This package keeps Agent's public import path stable while splitting its
 provider-specific and execution-specific behavior into smaller modules.
 """
 
-from .constants import REASONING_DEFAULT, RetryConfig
+from .constants import RetryConfig
 from .execution import AgentExecutionMixin
 from .google import AgentGoogleMixin
 from .openai import AgentOpenAIMixin
@@ -13,7 +13,6 @@ from .skills import AgentSkillsMixin
 
 
 __all__ = [
-    "REASONING_DEFAULT",
     "AgentExecutionMixin",
     "AgentGoogleMixin",
     "AgentOpenAIMixin",

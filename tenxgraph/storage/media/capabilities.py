@@ -1,8 +1,10 @@
-"""Provider-aware media capability matrix.
+"""Provider-aware media capabilities.
 
 Defines the internal capability system that determines how media (images,
-documents, audio, video) should be transported to different AI providers
-and models.
+documents, audio, video) should be transported to each AI provider. There
+is one entry per provider, not per model: model-specific limits are the
+developer's responsibility, and the provider returns its own error for a
+model that cannot take an image.
 
 This module is **not** a user-facing API. It drives the resolution fallback
 chain used internally by the media resolver and provider converters.
@@ -10,7 +12,6 @@ chain used internally by the media resolver and provider converters.
 
 from __future__ import annotations
 
-import fnmatch
 import logging
 from dataclasses import dataclass, field
 from enum import Enum
@@ -32,17 +33,15 @@ class MediaTransportMode(str, Enum):
     """Send raw bytes inline (e.g. base64 data URI, Part.from_bytes)."""
 
     unsupported = "unsupported"
-    """The model/provider does not support this media type at all."""
+    """The provider does not support this media type at all."""
 
 
 @dataclass(frozen=True, slots=True)
 class ModelMediaCapabilities:
-    """Describes what media transports a provider/model supports.
+    """Describes what media transports a provider supports.
 
     Attributes:
         provider: Provider identifier (e.g. "openai", "google").
-        model_pattern: Glob-style pattern matching model names
-            (e.g. "gpt-4o*", "gemini-*").
         transport_order: Ordered list of preferred transport modes per
             media type.  The resolver tries these in order until one
             succeeds.  If the list contains only ``unsupported``, the
@@ -57,7 +56,6 @@ class ModelMediaCapabilities:
     """
 
     provider: str
-    model_pattern: str
     transport_order: dict[str, list[MediaTransportMode]] = field(
         default_factory=dict,
     )
@@ -66,7 +64,7 @@ class ModelMediaCapabilities:
     can_convert_internal_to_remote: bool = False
 
     def supports_media_type(self, media_type: str) -> bool:
-        """Return True if this model supports the given media type."""
+        """Return True if this provider supports the given media type."""
         modes = self.transport_order.get(media_type)
         if modes is None:
             return False
@@ -78,14 +76,12 @@ class ModelMediaCapabilities:
 
 
 # ---------------------------------------------------------------------------
-# Default capability matrix
+# Default capabilities, one entry per provider
 # ---------------------------------------------------------------------------
 
-_DEFAULT_CAPABILITIES: list[ModelMediaCapabilities] = [
-    # OpenAI vision-capable models
-    ModelMediaCapabilities(
+_DEFAULT_CAPABILITIES: dict[str, ModelMediaCapabilities] = {
+    "openai": ModelMediaCapabilities(
         provider="openai",
-        model_pattern="gpt-4o*",
         transport_order={
             "image": [MediaTransportMode.remote_url, MediaTransportMode.inline_bytes],
         },
@@ -93,50 +89,8 @@ _DEFAULT_CAPABILITIES: list[ModelMediaCapabilities] = [
         supports_provider_file=True,
         can_convert_internal_to_remote=True,
     ),
-    ModelMediaCapabilities(
-        provider="openai",
-        model_pattern="gpt-4-vision*",
-        transport_order={
-            "image": [MediaTransportMode.remote_url, MediaTransportMode.inline_bytes],
-        },
-        accepts_external_urls=True,
-        supports_provider_file=True,
-        can_convert_internal_to_remote=True,
-    ),
-    ModelMediaCapabilities(
-        provider="openai",
-        model_pattern="o1*",
-        transport_order={
-            "image": [MediaTransportMode.remote_url, MediaTransportMode.inline_bytes],
-        },
-        accepts_external_urls=True,
-        supports_provider_file=True,
-        can_convert_internal_to_remote=True,
-    ),
-    ModelMediaCapabilities(
-        provider="openai",
-        model_pattern="o3*",
-        transport_order={
-            "image": [MediaTransportMode.remote_url, MediaTransportMode.inline_bytes],
-        },
-        accepts_external_urls=True,
-        supports_provider_file=True,
-        can_convert_internal_to_remote=True,
-    ),
-    ModelMediaCapabilities(
-        provider="openai",
-        model_pattern="gpt-4o-mini*",
-        transport_order={
-            "image": [MediaTransportMode.remote_url, MediaTransportMode.inline_bytes],
-        },
-        accepts_external_urls=True,
-        supports_provider_file=True,
-        can_convert_internal_to_remote=True,
-    ),
-    # Google GenAI vision-capable models
-    ModelMediaCapabilities(
+    "google": ModelMediaCapabilities(
         provider="google",
-        model_pattern="gemini-*",
         transport_order={
             "image": [MediaTransportMode.provider_file, MediaTransportMode.inline_bytes],
         },
@@ -144,62 +98,34 @@ _DEFAULT_CAPABILITIES: list[ModelMediaCapabilities] = [
         supports_provider_file=True,
         can_convert_internal_to_remote=False,
     ),
-    # Text-only models (any provider)
-    ModelMediaCapabilities(
-        provider="openai",
-        model_pattern="gpt-4",
-        transport_order={
-            "image": [MediaTransportMode.unsupported],
-        },
-        accepts_external_urls=False,
-        supports_provider_file=False,
-        can_convert_internal_to_remote=False,
-    ),
-    ModelMediaCapabilities(
-        provider="openai",
-        model_pattern="gpt-3.5-turbo*",
-        transport_order={
-            "image": [MediaTransportMode.unsupported],
-        },
-        accepts_external_urls=False,
-        supports_provider_file=False,
-        can_convert_internal_to_remote=False,
-    ),
-]
-
-
-def _match_model(pattern: str, model: str) -> bool:
-    """Match a model name against a glob-style pattern."""
-    return fnmatch.fnmatch(model, pattern)
+}
 
 
 def get_capabilities(provider: str, model: str) -> ModelMediaCapabilities:
-    """Look up media capabilities for a provider/model combination.
+    """Look up media capabilities for a provider.
 
     Args:
         provider: Provider identifier (e.g. "openai", "google").
-        model: Model name (e.g. "gpt-4o", "gemini-1.5-pro").
+        model: Model name. Used only in the warning for an unknown provider;
+            capabilities do not vary per model.
 
     Returns:
-        The matching ``ModelMediaCapabilities`` entry.  If no explicit
-        entry matches, returns a default entry that treats all media as
-        ``unsupported`` and logs a warning.
+        The provider's ``ModelMediaCapabilities`` entry.  For an unknown
+        provider, returns an entry that treats all media as ``unsupported``
+        and logs a warning.
     """
-    for cap in _DEFAULT_CAPABILITIES:
-        if cap.provider == provider and _match_model(cap.model_pattern, model):
-            return cap
+    cap = _DEFAULT_CAPABILITIES.get(provider)
+    if cap is not None:
+        return cap
 
     logger.warning(
-        "No media capabilities found for provider=%r, model=%r. "
-        "Treating all media as unsupported. Add an entry to the "
-        "capability matrix if this model supports media.",
+        "No media capabilities for provider=%r (model=%r). Treating all media as unsupported.",
         provider,
         model,
     )
 
     return ModelMediaCapabilities(
         provider=provider,
-        model_pattern=model,
         transport_order={
             "image": [MediaTransportMode.unsupported],
         },

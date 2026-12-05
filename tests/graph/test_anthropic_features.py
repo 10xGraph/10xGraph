@@ -33,15 +33,6 @@ class TestStripBedrockPrefix:
         assert strip_bedrock_prefix("claude-opus-5") == "claude-opus-5"
 
 
-class TestDynamicFilterIdForms:
-    @pytest.mark.parametrize(
-        "model",
-        ["claude-opus-4-7", "us.anthropic.claude-opus-4-7", "claude-opus-4-7@20260101"],
-    )
-    def test_id_forms_get_dynamic_tools(self, model):
-        assert web_search_tool(model)["type"] == WEB_SEARCH_DYNAMIC
-
-
 class TestCacheControl:
     E = {"type": "ephemeral"}
 
@@ -216,39 +207,29 @@ class TestCountTokens:
 
 
 class TestServerTools:
-    @pytest.mark.parametrize(
-        ("model", "expected"),
-        [
-            ("claude-opus-5", WEB_SEARCH_DYNAMIC),
-            ("claude-sonnet-5", WEB_SEARCH_DYNAMIC),
-            ("claude-haiku-4-5", WEB_SEARCH_BASIC),
-            ("anthropic.claude-opus-5", WEB_SEARCH_DYNAMIC),
-        ],
-    )
-    def test_web_search_variant_is_model_gated(self, model, expected):
-        assert web_search_tool(model)["type"] == expected
+    def test_web_search_defaults_to_dynamic(self):
+        assert web_search_tool()["type"] == WEB_SEARCH_DYNAMIC
 
-    @pytest.mark.parametrize(
-        ("model", "expected"),
-        [
-            ("claude-opus-5", WEB_FETCH_DYNAMIC),
-            ("claude-haiku-4-5", WEB_FETCH_BASIC),
-        ],
-    )
-    def test_web_fetch_variant_is_model_gated(self, model, expected):
-        assert web_fetch_tool(model)["type"] == expected
+    def test_web_search_basic(self):
+        assert web_search_tool(basic=True)["type"] == WEB_SEARCH_BASIC
+
+    def test_web_fetch_defaults_to_dynamic(self):
+        assert web_fetch_tool()["type"] == WEB_FETCH_DYNAMIC
+
+    def test_web_fetch_basic(self):
+        assert web_fetch_tool(basic=True)["type"] == WEB_FETCH_BASIC
 
     def test_optional_params_only_included_when_set(self):
-        tool = web_search_tool("claude-opus-5")
+        tool = web_search_tool()
         assert set(tool) == {"type", "name"}
 
     def test_domain_filters_are_mutually_exclusive(self):
         with pytest.raises(ValueError, match="never both"):
-            web_search_tool("claude-opus-5", allowed_domains=["a.test"], blocked_domains=["b.test"])
+            web_search_tool(allowed_domains=["a.test"], blocked_domains=["b.test"])
 
     def test_web_fetch_domain_filters_are_mutually_exclusive(self):
         with pytest.raises(ValueError, match="never both"):
-            web_fetch_tool("claude-opus-5", allowed_domains=["a.test"], blocked_domains=["b.test"])
+            web_fetch_tool(allowed_domains=["a.test"], blocked_domains=["b.test"])
 
     def test_code_execution_tool_shape(self):
         assert code_execution_tool() == {"type": CODE_EXECUTION, "name": "code_execution"}
@@ -268,7 +249,7 @@ class TestServerTools:
     @pytest.mark.asyncio
     async def test_server_tools_pass_through_conversion_unmangled(self):
         agent = _StubAgent(llm_kwargs={"anthropic_cache": False})
-        search = web_search_tool("claude-opus-5", max_uses=3)
+        search = web_search_tool(max_uses=3)
         await agent._call_anthropic([{"role": "user", "content": "hi"}], tools=[search])
         assert agent.client.messages.create.call_args.kwargs["tools"] == [search]
 

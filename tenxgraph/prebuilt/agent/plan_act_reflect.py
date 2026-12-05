@@ -27,7 +27,6 @@ from typing import Any, TypeVar
 from injectq import InjectQ
 
 from tenxgraph.core.graph.agent import Agent
-from tenxgraph.core.graph.agent_internal.constants import REASONING_DEFAULT
 from tenxgraph.core.graph.state_graph import StateGraph
 from tenxgraph.core.graph.tool_node import ToolNode
 from tenxgraph.core.skills.models import SkillConfig
@@ -412,8 +411,8 @@ class PlanActReflectAgent[StateT: AgentState](_PrebuiltGraph[StateT]):
         plan_model: str | None = None,
         reflect_model: str | None = None,
         # Per-phase reasoning config overrides — fall back to `reasoning_config` when not set
-        plan_reasoning_config: dict[str, Any] | bool | None = None,
-        reflect_reasoning_config: dict[str, Any] | bool | None = None,
+        plan_reasoning_config: dict[str, Any] | None = None,
+        reflect_reasoning_config: dict[str, Any] | None = None,
         # Agent pass-through options
         client: Any = None,
         pass_user_info_to_mcp: bool = False,
@@ -421,7 +420,7 @@ class PlanActReflectAgent[StateT: AgentState](_PrebuiltGraph[StateT]):
         extra_messages: list[Message] | None = None,
         trim_context: bool = False,
         tools_tags: set[str] | None = None,
-        reasoning_config: dict[str, Any] | bool | None = REASONING_DEFAULT,  # type: ignore
+        reasoning_config: dict[str, Any] | None = None,
         skills: SkillConfig | None = None,
         memory: MemoryConfig | None = None,
         retry_config: Any = True,
@@ -486,7 +485,7 @@ class PlanActReflectAgent[StateT: AgentState](_PrebuiltGraph[StateT]):
         *,
         with_tools: bool,
         model: str | None = None,
-        reasoning_config: dict[str, Any] | bool | None = None,
+        reasoning_config: dict[str, Any] | None = None,
     ) -> Agent:
         return Agent(
             model=model or self._model,

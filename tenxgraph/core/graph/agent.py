@@ -14,7 +14,7 @@ from tenxgraph.core.state.message import Message
 from tenxgraph.storage.media.config import MultimodalConfig
 
 from .agent_internal.anthropic import AgentAnthropicMixin
-from .agent_internal.constants import REASONING_DEFAULT, RetryConfig
+from .agent_internal.constants import RetryConfig
 from .agent_internal.execution import AgentExecutionMixin
 from .agent_internal.google import AgentGoogleMixin
 from .agent_internal.memory import AgentMemoryMixin
@@ -91,7 +91,7 @@ class Agent(
         extra_messages: list[Message] | None = None,
         trim_context: bool = False,
         tools_tags: set[str] | None = None,
-        reasoning_config: dict[str, Any] | bool | None = REASONING_DEFAULT,  # type: ignore
+        reasoning_config: dict[str, Any] | None = None,
         skills: "SkillConfig | None" = None,
         memory: "MemoryConfig | None" = None,
         retry_config: RetryConfig | bool | None = True,
@@ -168,20 +168,25 @@ class Agent(
                 Other errors (429, timeouts, 5xx) are raised and do not switch it.
             memory: Optional ``MemoryConfig`` enabling agent-level long-term
                 memory tools and system prompts.
-            reasoning_config: Unified reasoning control for all providers. Default
-                (and ``True``) is reasoning on at the provider's lowest effort: OpenAI
-                ``"minimal"``, Anthropic ``"low"``, Google ``"low"`` (``thinking_budget=512``).
-                Pass ``None`` to turn off. ``effort`` applies to every provider;
-                ``summary`` is OpenAI-only (Responses defaults it to ``"auto"``);
-                ``thinking_budget`` is Google-only and overrides ``effort``.
+            reasoning_config: Reasoning control as a dict. Omitted (or None) sends no
+                reasoning parameter, so the model uses its own default. ``True`` and ``False``
+                raise ``TypeError``. ``{"effort": "low" | "medium" | "high"}`` works on every
+                provider: OpenAI ``reasoning.effort``, Claude ``output_config.effort`` with
+                adaptive thinking, Google ``thinking_budget`` (low 512, medium 8192, high
+                24576). Any other key goes to the provider as given (``summary``,
+                ``thinking_level``, ``thinking_budget``, ``display``). Claude gets
+                ``display: "summarized"`` unless the dict has its own ``display``.
 
-                For Google, ``effort`` is translated to ``thinking_budget`` automatically:
-                ``"low"`` → 512, ``"medium"`` → 8192, ``"high"`` → 24576.
+                To lower or turn off thinking, use the provider's own values on the models
+                that support them: Gemini ``{"thinking_level": "minimal"}`` or
+                ``{"thinking_budget": 0}``, OpenAI ``{"effort": "minimal"}`` or ``"none"``,
+                Claude the ``thinking=`` provider kwarg, such as ``{"type": "between_tools"}``
+                or ``{"type": "disabled"}`` (it wins over ``reasoning_config``). Models
+                before Claude 4.6 need ``thinking={"type": "enabled", "budget_tokens": N}``.
 
                 Examples::
 
-                    reasoning_config=None                        # OFF for both
-                    reasoning_config={"effort": "high"}          # high, both providers
+                    reasoning_config={"effort": "high"}          # high, every provider
                     reasoning_config={"effort": "low", "summary": "auto"}  # OpenAI: low+summary
                     reasoning_config={"thinking_budget": 5000}   # Google exact budget
             retry_config: Controls automatic retry with exponential back-off for
@@ -218,7 +223,8 @@ class Agent(
                 ``base_url``, ``api_key``, ``api_style``, ``use_vertex_ai`` and
                 ``anthropic_backend`` on the Agent raise ``ValueError``. Provider kwargs
                 and ``reasoning_config`` on the Agent are shared defaults; an entry's own
-                keys win::
+                keys win. In a registry with mixed providers, set ``reasoning_config`` per
+                entry::
 
                     Agent(
                         model="openai",
@@ -349,7 +355,6 @@ class Agent(
         self._responses_unsupported_urls: set[str] = set()
 
         # Reasoning and retry settings, resolved by resolve_entry (see model_registry.py).
-        self._reasoning_mode = default.reasoning_mode
         self.reasoning_config: dict[str, Any] | None = default.reasoning_config
         self.retry_config: RetryConfig | None = default.retry_config
 

@@ -84,9 +84,9 @@ class MediaRefResolver:
     ) -> dict[str, Any]:
         """Convert a ``MediaRef`` to an OpenAI-style content part dict.
 
-        If *model* is provided, the capability matrix is consulted and
-        ``UnsupportedMediaInputError`` is raised for text-only models.
-        Otherwise, the legacy ad-hoc resolution path is used.
+        If *model* is provided, the provider's capabilities are consulted
+        (they do not vary per model; the provider rejects a model that
+        cannot take an image). Otherwise, the legacy ad-hoc resolution path is used.
 
         Returns:
             A dict like ``{"type": "image_url", "image_url": {"url": ...}}``.
@@ -136,9 +136,9 @@ class MediaRefResolver:
     ) -> Any:
         """Convert a ``MediaRef`` to a ``google.genai.types.Part``.
 
-        If *model* is provided, the capability matrix is consulted and
-        ``UnsupportedMediaInputError`` is raised for text-only models.
-        Otherwise, the legacy ad-hoc resolution path is used.
+        If *model* is provided, the provider's capabilities are consulted
+        (they do not vary per model; the provider rejects a model that
+        cannot take an image). Otherwise, the legacy ad-hoc resolution path is used.
 
         Requires ``google-genai`` to be installed.
         """
@@ -196,7 +196,7 @@ class MediaRefResolver:
         model: str,
         media_type: str,
     ) -> Any:
-        """Resolve using the capability matrix and fallback chain."""
+        """Resolve using the provider capabilities and fallback chain."""
         caps = get_capabilities(provider, model)
 
         if not caps.supports_media_type(media_type):

@@ -19,8 +19,7 @@ from tenxgraph.core.llm.client_factory import resolve_provider_and_model
 from .constants import (
     DEFAULT_RETRY_CONFIG,
     RetryConfig,
-    default_reasoning_config,
-    reasoning_mode,
+    check_reasoning_config,
 )
 
 
@@ -61,7 +60,6 @@ class ModelEntry:
     use_vertex_ai: bool
     llm_kwargs: dict[str, Any]
     reasoning_config: dict[str, Any] | None
-    reasoning_mode: str
     retry_config: RetryConfig | None
 
 
@@ -101,11 +99,8 @@ def resolve_entry(
         # prefixes resolve to ``openai`` and keep the full model name.
         provider, model = resolve_provider_and_model(model, use_vertex_ai=use_vertex_ai)
 
-    # See reasoning_mode and reasoning_for (constants.py) for what each value sends.
-    reasoning = spec.get("reasoning_config", reasoning_config)
-    mode = reasoning_mode(reasoning)
-    if mode in ("default", "on"):
-        reasoning = default_reasoning_config(provider)
+    # The entry's own reasoning_config wins, else the Agent's; None sends nothing.
+    reasoning = check_reasoning_config(spec.get("reasoning_config", reasoning_config))
 
     return ModelEntry(
         name=name,
@@ -118,8 +113,7 @@ def resolve_entry(
             **shared_kwargs,
             **{k: v for k, v in spec.items() if k not in _ENTRY_SETTINGS},
         },
-        reasoning_config=None if reasoning is False or reasoning is None else reasoning,
-        reasoning_mode=mode,
+        reasoning_config=reasoning,
         retry_config=_retry(spec.get("retry_config", retry_config)),
     )
 
@@ -190,7 +184,6 @@ def bind_entry(agent: Any, entry: ModelEntry, client: Any) -> Any:
     bound.api_style = entry.api_style
     bound.use_vertex_ai = entry.use_vertex_ai
     bound.reasoning_config = entry.reasoning_config
-    bound._reasoning_mode = entry.reasoning_mode
     bound.retry_config = entry.retry_config
     # The default model's last API style must not leak into another entry's converter key.
     bound.__dict__.pop("_effective_api_style", None)

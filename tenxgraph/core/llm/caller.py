@@ -39,7 +39,7 @@ async def call_llm(
     *,
     system_prompt: str | None = None,
     max_tokens: int = 1024,
-    temperature: float = 0.3,
+    temperature: float | None = None,
     json_mode: bool = False,
     use_vertex_ai: bool = False,
     api_style: Literal["responses", "chat"] = "responses",
@@ -53,7 +53,8 @@ async def call_llm(
         prompt: The user-turn content to send.
         system_prompt: Optional system instruction prepended to the request.
         max_tokens: Maximum tokens to generate.
-        temperature: Sampling temperature.
+        temperature: Sampling temperature. Sent only when set; ``None`` leaves the
+            model's own default (some models reject any other value).
         json_mode: When ``True``, instructs the provider to return valid JSON.
         use_vertex_ai: When ``True``, force Google Vertex AI client.
         api_style: OpenAI only. ``"responses"`` (default) uses the current
@@ -164,16 +165,12 @@ async def _call_anthropic(
     *,
     system_prompt: str | None,
     max_tokens: int,
-    temperature: float,
+    temperature: float | None,
     json_mode: bool,
     **llm_kwargs: Any,
 ) -> tuple[str, int, int, int]:
-    from tenxgraph.core.graph.agent_internal.anthropic import rejects_sampling
-
     kwargs: dict[str, Any] = {"max_tokens": max_tokens}
-    # call_llm defaults temperature for every caller; leave it out for the Claude models that
-    # reject it instead of logging a dropped parameter on each call.
-    if not rejects_sampling(model):
+    if temperature is not None:
         kwargs["temperature"] = temperature
     if json_mode:
         # Anthropic has no response_mime_type; steer with an instruction, which
@@ -199,11 +196,13 @@ async def _call_google(
     *,
     system_prompt: str | None,
     max_tokens: int,
-    temperature: float,
+    temperature: float | None,
     json_mode: bool,
     **llm_kwargs: Any,
 ) -> tuple[str, int, int, int]:
-    kwargs: dict[str, Any] = {"max_output_tokens": max_tokens, "temperature": temperature}
+    kwargs: dict[str, Any] = {"max_output_tokens": max_tokens}
+    if temperature is not None:
+        kwargs["temperature"] = temperature
     if json_mode:
         kwargs["response_mime_type"] = "application/json"
     if llm_kwargs.get("cached_content"):
@@ -222,12 +221,14 @@ async def _call_openai_responses(
     *,
     system_prompt: str | None,
     max_tokens: int,
-    temperature: float,
+    temperature: float | None,
     json_mode: bool,
     **llm_kwargs: Any,
 ) -> tuple[str, int, int, int]:
     """Call the OpenAI Responses API (client.responses.create)."""
-    kwargs: dict[str, Any] = {"max_output_tokens": max_tokens, "temperature": temperature}
+    kwargs: dict[str, Any] = {"max_output_tokens": max_tokens}
+    if temperature is not None:
+        kwargs["temperature"] = temperature
     if json_mode:
         kwargs["text"] = {"format": {"type": "json_object"}}
 
@@ -243,12 +244,14 @@ async def _call_openai_chat(
     *,
     system_prompt: str | None,
     max_tokens: int,
-    temperature: float,
+    temperature: float | None,
     json_mode: bool,
     **llm_kwargs: Any,
 ) -> tuple[str, int, int, int]:
     """Call the OpenAI Chat Completions API (client.chat.completions.create)."""
-    kwargs: dict[str, Any] = {"max_tokens": max_tokens, "temperature": temperature}
+    kwargs: dict[str, Any] = {"max_tokens": max_tokens}
+    if temperature is not None:
+        kwargs["temperature"] = temperature
     if json_mode:
         kwargs["response_format"] = {"type": "json_object"}
 

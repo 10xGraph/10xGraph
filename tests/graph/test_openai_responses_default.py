@@ -7,7 +7,6 @@ import pytest
 from pydantic import BaseModel
 
 from tenxgraph.core.graph.agent import Agent
-from tenxgraph.core.graph.agent_internal.openai import _REASONING_REJECTED_MODELS
 from tenxgraph.core.state.message import Message
 from tenxgraph.prebuilt.agent.react import ReactAgent
 from tenxgraph.runtime.adapters.llm.openai_converter import OpenAIConverter
@@ -100,13 +99,6 @@ def _api_error(status, message, param=None):
     return cls(message, response=response, body=body)
 
 
-@pytest.fixture(autouse=True)
-def _clear_reasoning_cache():
-    _REASONING_REJECTED_MODELS.clear()
-    yield
-    _REASONING_REJECTED_MODELS.clear()
-
-
 def _agent(client=None, model="gpt-6-luna", **kwargs):
     client = client or _client()
     with patch.object(Agent, "_create_client", return_value=client):
@@ -132,27 +124,27 @@ class TestDefaultStyle:
 
 @pytest.mark.asyncio
 class TestMaintainerCase:
-    async def test_tools_and_default_reasoning_use_responses_with_reasoning(self):
+    async def test_tools_use_responses_and_omitted_reasoning_sends_none(self):
         client = _client()
         agent = _agent(client)
         await agent._call_llm(MESSAGES, tools=TOOLS, stream=False)
 
         client.chat.completions.create.assert_not_called()
         kwargs = client.responses.create.call_args.kwargs
-        assert kwargs["reasoning"] == {"effort": "minimal", "summary": "auto"}
+        assert "reasoning" not in kwargs
         assert "reasoning_effort" not in kwargs
         assert kwargs["tools"][0]["name"] == "get_weather"
 
 
 @pytest.mark.asyncio
 class TestChatReasoning:
-    async def test_default_reasoning_not_sent_on_chat(self):
+    async def test_omitted_reasoning_not_sent_on_chat(self):
         client = _client()
         agent = _agent(client, api_style="chat")
         await agent._call_llm(MESSAGES, tools=TOOLS, stream=False)
         assert "reasoning_effort" not in client.chat.completions.create.call_args.kwargs
 
-    async def test_default_reasoning_not_sent_on_chat_with_base_url(self):
+    async def test_omitted_reasoning_not_sent_on_chat_with_base_url(self):
         client = _client()
         agent = _agent(client, base_url="http://localhost:8000/v1")
         await agent._call_llm(MESSAGES, tools=None, stream=False)
@@ -176,11 +168,10 @@ class TestChatReasoning:
         assert kwargs["reasoning_effort"] == "low"
         assert kwargs["extra_body"]["reasoning"] == {"effort": "low"}
 
-    async def test_explicit_true_counts_as_explicit(self):
-        client = _client()
-        agent = _agent(client, api_style="chat", reasoning_config=True)
-        await agent._call_llm(MESSAGES, tools=None, stream=False)
-        assert client.chat.completions.create.call_args.kwargs["reasoning_effort"] == "minimal"
+    @pytest.mark.parametrize("value", [True, False])
+    async def test_bool_raises_type_error(self, value):
+        with pytest.raises(TypeError, match="effort"):
+            _agent(_client(), api_style="chat", reasoning_config=value)
 
 
 @pytest.mark.asyncio
@@ -216,18 +207,16 @@ class TestReactAgentChatReasoning:
 class TestReactAgentReasoningConfig:
     _react = TestReactAgentChatReasoning._react
 
-    def test_disabled_config_stays_disabled(self):
-        agent = self._react(_client(), reasoning_config=False)
-        assert agent.reasoning_config is None
+    def test_bool_raises_type_error(self):
+        with pytest.raises(TypeError):
+            self._react(_client(), reasoning_config=False)
 
-    def test_other_providers_keep_their_default_config(self):
+    def test_omitted_config_is_none_on_every_provider(self):
         with patch.object(Agent, "_create_client", return_value=MagicMock()):
             google = ReactAgent(model="gemini-2.5-flash", provider="google")._agent
             claude = ReactAgent(model="claude-sonnet-4-5", provider="anthropic")._agent
-            google_default = Agent(model="gemini-2.5-flash", provider="google")
-            claude_default = Agent(model="claude-sonnet-4-5", provider="anthropic")
-        assert google.reasoning_config == google_default.reasoning_config
-        assert claude.reasoning_config == claude_default.reasoning_config
+        assert google.reasoning_config is None
+        assert claude.reasoning_config is None
 
 
 @pytest.mark.asyncio
@@ -348,41 +337,10 @@ class TestReasoningSummaryDefault:
 
 
 @pytest.mark.asyncio
-class TestDefaultReasoningRejected:
-    """Non-reasoning models 400 on the default reasoning; retry once and remember the model."""
+class TestReasoningRejectedRaises:
+    """A provider 400 about reasoning is raised as is; there is no retry."""
 
-    async def test_default_retries_without_reasoning_and_remembers(self, caplog):
-        client = _client()
-        rejected = _api_error(
-            400, "Unsupported parameter: 'reasoning.effort'", param="reasoning.effort"
-        )
-        client.responses.create = AsyncMock(
-            side_effect=[rejected, _responses_obj(), _responses_obj()]
-        )
-        agent = _agent(client, model="gpt-4o")
-
-        with caplog.at_level("WARNING", logger="tenxgraph.agent"):
-            await agent._call_llm(MESSAGES, tools=None, stream=False)
-            await agent._call_llm(MESSAGES, tools=None, stream=False)
-
-        calls = client.responses.create.call_args_list
-        assert len(calls) == 3
-        assert "reasoning" in calls[0].kwargs
-        assert "reasoning" not in calls[1].kwargs
-        assert "reasoning" not in calls[2].kwargs  # remembered: no second failed probe
-        assert "gpt-4o" in _REASONING_REJECTED_MODELS
-        assert sum("rejected the default reasoning" in r.getMessage() for r in caplog.records) == 1
-
-    async def test_true_counts_as_default(self):
-        client = _client()
-        rejected = _api_error(400, "reasoning is not supported", param="reasoning")
-        client.responses.create = AsyncMock(side_effect=[rejected, _responses_obj()])
-        agent = _agent(client, model="gpt-4o", reasoning_config=True)
-
-        await agent._call_llm(MESSAGES, tools=None, stream=False)
-        assert "reasoning" not in client.responses.create.call_args.kwargs
-
-    async def test_explicit_dict_still_raises(self):
+    async def test_explicit_dict_rejected_raises_once(self):
         import openai
 
         client = _client()
@@ -393,50 +351,21 @@ class TestDefaultReasoningRejected:
         with pytest.raises(openai.BadRequestError):
             await agent._call_llm(MESSAGES, tools=None, stream=False)
         assert client.responses.create.await_count == 1
-        assert _REASONING_REJECTED_MODELS == set()
 
-    async def test_unrelated_400_still_raises(self):
-        import openai
-
+    async def test_omitted_reasoning_sends_no_reasoning_to_non_reasoning_model(self):
         client = _client()
-        client.responses.create = AsyncMock(side_effect=_api_error(400, "Invalid input", "input"))
         agent = _agent(client, model="gpt-4o")
-
-        with pytest.raises(openai.BadRequestError):
-            await agent._call_llm(MESSAGES, tools=None, stream=False)
-        assert client.responses.create.await_count == 1
-
-    async def test_400_about_reasoning_items_in_input_still_raises(self):
-        import openai
-
-        client = _client()
-        message = "Item of type 'reasoning' was provided without its required following item."
-        rejected = _api_error(400, message, param="input")
-        client.responses.create = AsyncMock(side_effect=rejected)
-        agent = _agent(client, model="gpt-6-luna")
-
-        with pytest.raises(openai.BadRequestError):
-            await agent._call_llm(MESSAGES, tools=None, stream=False)
-        assert _REASONING_REJECTED_MODELS == set()
-
-    async def test_cache_is_per_model(self):
-        _REASONING_REJECTED_MODELS.add("gpt-4o")
-        client = _client()
-        agent = _agent(client, model="gpt-6-luna")
         await agent._call_llm(MESSAGES, tools=None, stream=False)
-        assert client.responses.create.call_args.kwargs["reasoning"]["effort"] == "minimal"
+        assert "reasoning" not in client.responses.create.call_args.kwargs
 
-    async def test_chat_path_retries_without_reasoning_effort(self):
+    async def test_dict_sent_as_given_on_responses(self):
         client = _client()
-        rejected = _api_error(400, "Unrecognized request argument: reasoning_effort")
-        client.chat.completions.create = AsyncMock(side_effect=[rejected, _chat_obj()])
-        agent = _agent(client, model="gpt-4o", api_style="chat", reasoning_config=True)
-
+        agent = _agent(client, reasoning_config={"effort": "low"})
         await agent._call_llm(MESSAGES, tools=None, stream=False)
-
-        calls = client.chat.completions.create.call_args_list
-        assert calls[0].kwargs["reasoning_effort"] == "minimal"
-        assert "reasoning_effort" not in calls[1].kwargs
+        assert client.responses.create.call_args.kwargs["reasoning"] == {
+            "effort": "low",
+            "summary": "auto",
+        }
 
 
 @pytest.mark.asyncio
@@ -451,7 +380,7 @@ class TestStructuredOutput:
         kwargs = client.responses.parse.call_args.kwargs
         assert kwargs["text_format"] is Answer
         assert kwargs["stream"] is False
-        assert kwargs["reasoning"] == {"effort": "minimal", "summary": "auto"}
+        assert "reasoning" not in kwargs
         assert agent._effective_api_style == "responses"
 
         message = await OpenAIResponsesConverter().convert_response(result)

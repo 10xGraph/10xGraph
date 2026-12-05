@@ -259,7 +259,7 @@ class TestUserSimulator:
         simulator = UserSimulator()
 
         assert simulator.model == "gemini/gemini-2.5-flash"
-        assert simulator.temperature == 0.7
+        assert simulator.temperature is None
         assert simulator.max_turns == 10
 
     def test_init_custom(self):

@@ -5,8 +5,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from .constants import CALL_EXCLUDED_KWARGS, reasoning_for
-from .constants import REASONING_REJECTED_MODELS as _REASONING_REJECTED_MODELS  # noqa: F401
+from .constants import CALL_EXCLUDED_KWARGS
 from .sdk_kwargs import accepted_params, filter_kwargs
 
 
@@ -20,20 +19,6 @@ _ENDPOINT_UNSUPPORTED_STATUS = frozenset({404, 405, 501})
 def is_endpoint_unsupported(exc: BaseException) -> bool:
     """True when ``exc`` says the endpoint is missing or unsupported (404, 405, 501)."""
     return getattr(exc, "status_code", None) in _ENDPOINT_UNSUPPORTED_STATUS
-
-
-def is_reasoning_rejected(exc: BaseException) -> bool:
-    """True when ``exc`` is a 400 that names the reasoning parameter.
-
-    The error's ``param`` decides when the server sets one, so a 400 about reasoning items in
-    the input (``param="input"``) does not count; the message is checked only without it.
-    """
-    if getattr(exc, "status_code", None) != 400:  # noqa: PLR2004
-        return False
-    param = getattr(exc, "param", None)
-    if param:
-        return "reasoning" in str(param).lower()
-    return "reasoning" in str(exc).lower()
 
 
 def _to_responses_content(content: Any) -> Any:
@@ -269,7 +254,7 @@ class AgentOpenAIMixin:
             call_kwargs["instructions"] = instructions
         if responses_tools:
             call_kwargs["tools"] = responses_tools
-        reasoning = reasoning_for(self, "openai_responses")
+        reasoning = getattr(self, "reasoning_config", None)
         if reasoning:
             # Without a summary the Responses API returns no reasoning text at all.
             reasoning = dict(reasoning)

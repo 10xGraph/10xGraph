@@ -35,6 +35,83 @@ From `1.0.0` on, `10xgraph`, `10xgraph-api` and `10xgraph-client` are versioned 
 
 ---
 
+## [Unreleased]
+
+Core no longer keeps lists of model names. Model-specific values are now set by the
+developer, so a new model release needs no framework update.
+
+### Breaking
+
+This release breaks the deprecation policy above on purpose. The removed values chose
+behavior from model lists that went stale with every new model. Keeping them for one
+more minor release would have kept those lists.
+
+- **`reasoning_config` no longer accepts `True` or `False`.** It is `dict | None`, and a
+  bool raises `TypeError`. Migration: replace `True` with `{"effort": "medium"}` (or the
+  effort you want), and replace `False` with the provider's own "off" value, for example
+  `{"thinking_budget": 0}` on Gemini 2.5 Flash, or the lowest effort the OpenAI model
+  accepts. You can also omit it.
+- **Omitting `reasoning_config` now sends nothing.** Every provider applies its own model
+  default:
+  - OpenAI reasoning models use their default effort. On gpt-5 that is `medium`, which
+    can cost more than before.
+  - Gemini thinks dynamically.
+  - Claude sends no `thinking`. Opus 4.7 and 4.8 then do not think, and models that
+    think by default return no thinking summary.
+
+  Pass a dict to control this.
+- **`{"effort": "low" | "medium" | "high"}` is the one key that works on every
+  provider.** It maps as follows:
+  - OpenAI: `reasoning.effort`.
+  - Anthropic: `output_config.effort` with adaptive thinking.
+  - Google: `thinking_budget` 512, 8192 or 24576.
+
+  Every other key is passed as given, for example `thinking_level` on Gemini 3 or
+  `display` on Claude.
+- **Claude models before 4.6 need their own `thinking` setting.** The framework no longer
+  sends `budget_tokens`. Pass
+  `thinking={"type": "enabled", "budget_tokens": N}` as a provider kwarg.
+- **`temperature`, `top_p` and `top_k` are passed to the provider SDK as given.** The
+  framework no longer keeps a list of Claude models that reject them. Leave them unset for
+  models that reject them, such as OpenAI reasoning models. On Claude, the `anthropic`
+  SDK 1.x has no sampling parameters, so they are dropped with a warning on every model.
+- **OpenAI requests are no longer retried without `reasoning`** when the model rejects it.
+  Leave `reasoning_config` unset for models that do not reason.
+- **`ModelEntry.reasoning_mode` is removed.** Set `reasoning_config` on the entry instead.
+  An entry's dict takes priority over the Agent's dict.
+- **`web_search_tool()` and `web_fetch_tool()` no longer take `model`.** They return the
+  dynamic-filtering tool versions by default. Pass `basic=True` for the older versions,
+  which pre-4.6 Claude models, Vertex AI and Azure Foundry need.
+- **Removed from `tenxgraph.core.graph.agent_internal`:**
+  - `REASONING_DEFAULT`, `DEFAULT_REASONING_EFFORT_BY_PROVIDER` and
+    `REASONING_REJECTED_MODELS`.
+  - `ANTHROPIC_NO_SAMPLING_MODELS`, the `ANTHROPIC_LEGACY_*` tables and
+    `ANTHROPIC_MIN_THINKING_BUDGET`.
+  - `GOOGLE_LOWEST_THINKING`.
+  - The helpers `reasoning_mode`, `default_reasoning_config`, `is_default_reasoning`,
+    `reasoning_for`, `rejects_sampling` and `is_reasoning_rejected`.
+
+### Changed
+
+- When `reasoning_config` is a dict and has no `display` key, Claude requests get
+  `thinking={"type": "adaptive", "display": "summarized"}`, so the thinking summary is
+  returned. A `display` you set is kept, and a `thinking` provider kwarg always takes
+  priority.
+- Media capabilities are set per provider, not per model name. Every OpenAI and Google
+  model gets that provider's limits.
+
+### Fixed
+
+- The media capability check no longer refuses images for OpenAI and Google models that
+  were missing from the old capability table, such as gpt-5, gpt-4.1 and o4-mini.
+- Gemini keeps `thinking_config` when the Agent has an `output_schema`.
+- The framework no longer sets a temperature of its own:
+  - `call_llm` defaulted to 0.3.
+  - The eval judge passed 0.3.
+  - The user simulator and `UserSimulatorConfig` defaulted to 0.7.
+
+  These defaults returned errors on OpenAI reasoning models. A temperature is now sent only when you set one.
+
 ## [1.1.0rc1] - 2026-11-30
 
 ### Added

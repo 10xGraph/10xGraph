@@ -60,7 +60,6 @@ class LLMCallerMixin:
         text, inp, out, cache = await call_llm(
             judge_model,
             prompt,
-            temperature=0.3,
             json_mode=True,
             use_vertex_ai=use_vertex_ai,
         )
@@ -80,7 +79,6 @@ class LLMCallerMixin:
         text, inp, out, cache = await call_llm(
             judge_model,
             prompt,
-            temperature=0.3,
             json_mode=True,
             api_style=api_style,  # type: ignore[arg-type]
         )

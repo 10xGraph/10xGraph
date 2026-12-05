@@ -31,21 +31,18 @@ class TestModelMediaCapabilities:
         """Test creating a capabilities entry."""
         cap = ModelMediaCapabilities(
             provider="openai",
-            model_pattern="gpt-4o*",
             transport_order={
                 "image": [MediaTransportMode.remote_url, MediaTransportMode.inline_bytes],
             },
             accepts_external_urls=True,
         )
         assert cap.provider == "openai"  # noqa: S101
-        assert cap.model_pattern == "gpt-4o*"  # noqa: S101
         assert cap.accepts_external_urls is True  # noqa: S101
 
     def test_supports_media_type_true(self):
         """Test supports_media_type returns True for supported media."""
         cap = ModelMediaCapabilities(
             provider="openai",
-            model_pattern="gpt-4o*",
             transport_order={
                 "image": [MediaTransportMode.remote_url, MediaTransportMode.inline_bytes],
             },
@@ -56,7 +53,6 @@ class TestModelMediaCapabilities:
         """Test supports_media_type returns False for unsupported media."""
         cap = ModelMediaCapabilities(
             provider="openai",
-            model_pattern="gpt-4",
             transport_order={
                 "image": [MediaTransportMode.unsupported],
             },
@@ -67,7 +63,6 @@ class TestModelMediaCapabilities:
         """Test supports_media_type returns False for unknown media types."""
         cap = ModelMediaCapabilities(
             provider="openai",
-            model_pattern="gpt-4o*",
             transport_order={
                 "image": [MediaTransportMode.remote_url],
             },
@@ -78,7 +73,6 @@ class TestModelMediaCapabilities:
         """Test get_transport_order returns correct order."""
         cap = ModelMediaCapabilities(
             provider="google",
-            model_pattern="gemini-*",
             transport_order={
                 "image": [MediaTransportMode.provider_file, MediaTransportMode.inline_bytes],
             },
@@ -90,7 +84,6 @@ class TestModelMediaCapabilities:
         """Test get_transport_order returns unsupported for missing types."""
         cap = ModelMediaCapabilities(
             provider="openai",
-            model_pattern="gpt-4o*",
             transport_order={},
         )
         order = cap.get_transport_order("audio")
@@ -100,7 +93,6 @@ class TestModelMediaCapabilities:
         """Test that the dataclass is immutable."""
         cap = ModelMediaCapabilities(
             provider="openai",
-            model_pattern="gpt-4o*",
         )
         with pytest.raises(AttributeError):
             cap.provider = "google"  # type: ignore[misc]
@@ -157,34 +149,15 @@ class TestGetCapabilities:
         assert cap.supports_media_type("image") is True  # noqa: S101
         assert cap.accepts_external_urls is False  # noqa: S101
 
-    def test_text_only_model_gpt4(self):
-        """Test capabilities for text-only gpt-4."""
-        cap = get_capabilities("openai", "gpt-4")
-        assert cap.supports_media_type("image") is False  # noqa: S101
-        order = cap.get_transport_order("image")
-        assert order == [MediaTransportMode.unsupported]  # noqa: S101
-
-    def test_text_only_model_gpt35(self):
-        """Test capabilities for gpt-3.5-turbo."""
-        cap = get_capabilities("openai", "gpt-3.5-turbo")
-        assert cap.supports_media_type("image") is False  # noqa: S101
-
-    def test_text_only_model_gpt35_16k(self):
-        """Test capabilities for gpt-3.5-turbo-16k."""
-        cap = get_capabilities("openai", "gpt-3.5-turbo-16k")
-        assert cap.supports_media_type("image") is False  # noqa: S101
+    @pytest.mark.parametrize("model", ["gpt-5", "gpt-4.1", "o4-mini", "gpt-4", "future-model"])
+    def test_any_openai_model_supports_image(self, model):
+        """Capabilities are per provider, so new models are not dropped."""
+        cap = get_capabilities("openai", model)
+        assert cap.supports_media_type("image") is True  # noqa: S101
 
     def test_unknown_model_returns_unsupported(self, caplog):
         """Test that unknown models get unsupported capabilities."""
         cap = get_capabilities("anthropic", "claude-3-opus")
         assert cap.supports_media_type("image") is False  # noqa: S101
         assert cap.provider == "anthropic"  # noqa: S101
-        assert "No media capabilities found" in caplog.text  # noqa: S101
-
-    def test_exact_match_model_pattern(self):
-        """Test exact model pattern matching (gpt-4 should not match gpt-4o)."""
-        cap = get_capabilities("openai", "gpt-4")
-        assert cap.supports_media_type("image") is False  # noqa: S101
-
-        cap_vision = get_capabilities("openai", "gpt-4o")
-        assert cap_vision.supports_media_type("image") is True  # noqa: S101
+        assert "No media capabilities for provider" in caplog.text  # noqa: S101

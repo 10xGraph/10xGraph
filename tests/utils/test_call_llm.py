@@ -383,8 +383,7 @@ async def test_claude_model_dispatches_to_anthropic():
 
 
 @pytest.mark.anyio
-async def test_anthropic_drops_temperature_for_rejecting_models():
-    """call_llm defaults temperature=0.3; current Claude models 400 on it."""
+async def test_anthropic_sends_temperature_as_given():
     from tenxgraph.core.llm.caller import _call_anthropic
 
     client = MagicMock()
@@ -404,6 +403,25 @@ async def test_anthropic_drops_temperature_for_rejecting_models():
         max_tokens=100,
         temperature=0.3,
         json_mode=False,
+    )
+    assert client.messages.create.call_args.kwargs["temperature"] == 0.3
+
+
+@pytest.mark.anyio
+async def test_anthropic_omits_temperature_when_unset():
+    from tenxgraph.core.llm.caller import _call_anthropic
+
+    client = MagicMock()
+    client.messages.create = AsyncMock(
+        return_value=SimpleNamespace(
+            content=[SimpleNamespace(type="text", text="hi")],
+            stop_reason="end_turn",
+            usage=SimpleNamespace(input_tokens=3, output_tokens=1, cache_read_input_tokens=0),
+        )
+    )
+    await _call_anthropic(
+        client, "claude-opus-5", "hello", system_prompt=None, max_tokens=100,
+        temperature=None, json_mode=False,
     )
     assert "temperature" not in client.messages.create.call_args.kwargs
 

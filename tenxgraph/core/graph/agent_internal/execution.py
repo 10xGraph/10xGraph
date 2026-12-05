@@ -44,10 +44,7 @@ from tenxgraph.utils.media_scheme import is_internal_media_url
 from .circuit_breaker import CircuitBreaker, CircuitBreakerOpenError
 from .constants import (
     ENDPOINT_KWARGS,
-    REASONING_REJECTED_MODELS,
     RetryConfig,
-    is_default_reasoning,
-    reasoning_for,
 )
 from .model_registry import (
     ModelEntry,
@@ -57,7 +54,7 @@ from .model_registry import (
     named_entry,
     select_entry,
 )
-from .openai import is_endpoint_unsupported, is_reasoning_rejected
+from .openai import is_endpoint_unsupported
 
 
 logger = logging.getLogger("tenxgraph.agent")
@@ -795,7 +792,7 @@ class AgentExecutionMixin:
 
     def _apply_chat_reasoning(self, kwargs: dict[str, Any]) -> None:
         """Add reasoning parameters to a Chat Completions request, in place."""
-        config = reasoning_for(self, "openai_chat")
+        config = getattr(self, "reasoning_config", None)
         if not config:
             return
         if config.get("effort"):
@@ -825,15 +822,9 @@ class AgentExecutionMixin:
         if use_responses:
             if not self.base_url:
                 self._set_api_style("responses")
-                return await self._openai_with_reasoning_retry(
-                    lambda: self._call_openai_responses(messages, tools, stream, **kwargs),
-                    sent=bool(reasoning_for(self, "openai_responses")),
-                )
+                return await self._call_openai_responses(messages, tools, stream, **kwargs)
             try:
-                result = await self._openai_with_reasoning_retry(
-                    lambda: self._call_openai_responses(messages, tools, stream, **kwargs),
-                    sent=bool(reasoning_for(self, "openai_responses")),
-                )
+                result = await self._call_openai_responses(messages, tools, stream, **kwargs)
             except Exception as exc:
                 # Only "endpoint not found / not implemented" means the server lacks the
                 # Responses API. A 429, timeout or 5xx is transient and must not flip it.
@@ -853,34 +844,9 @@ class AgentExecutionMixin:
 
         self._set_api_style("chat")
 
-        async def call_chat() -> Any:
-            chat_kwargs = dict(kwargs)
-            self._apply_chat_reasoning(chat_kwargs)
-            return await self._call_openai(messages, tools, stream, **chat_kwargs)
-
-        sent = bool(reasoning_for(self, "openai_chat"))
-        return await self._openai_with_reasoning_retry(call_chat, sent=sent)
-
-    async def _openai_with_reasoning_retry(self, call: Any, sent: bool) -> Any:
-        """Run ``call``; retry once without reasoning when a model rejects the default.
-
-        Applies only when reasoning came from the default (``True`` or unset) and a 400 names
-        the reasoning parameter. The model is remembered so later calls skip reasoning. An
-        explicit ``reasoning_config`` dict always raises.
-        """
-        try:
-            return await call()
-        except Exception as exc:
-            if not (sent and is_default_reasoning(self) and is_reasoning_rejected(exc)):
-                raise
-            REASONING_REJECTED_MODELS.add(self.model)
-            logger.warning(
-                "Model %s rejected the default reasoning parameter (%s). "
-                "Retrying without reasoning; later calls skip it for this model.",
-                self.model,
-                exc,
-            )
-            return await call()
+        chat_kwargs = dict(kwargs)
+        self._apply_chat_reasoning(chat_kwargs)
+        return await self._call_openai(messages, tools, stream, **chat_kwargs)
 
     async def _call_llm(
         self,

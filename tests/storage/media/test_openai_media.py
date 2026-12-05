@@ -40,17 +40,15 @@ class TestMediaRefResolverOpenAI:
         assert result["image_url"]["url"].startswith("data:image/png;base64,")  # noqa: S101
 
     @pytest.mark.asyncio
-    async def test_text_only_model_raises(self, resolver):
-        """OpenAI text-only model raises UnsupportedMediaInputError."""
-        from tenxgraph.core.exceptions.media_exceptions import UnsupportedMediaInputError
-
+    @pytest.mark.parametrize("model", ["gpt-5", "gpt-4.1", "o4-mini", "gpt-4"])
+    async def test_models_outside_old_table_resolve_image(self, resolver, model):
+        """No per-model table: any OpenAI model gets the image, no raise."""
         ref = MediaRef(kind="url", url="https://example.com/image.png")
 
-        with pytest.raises(UnsupportedMediaInputError) as exc_info:
-            await resolver.resolve_for_openai(ref, model="gpt-4")
+        result = await resolver.resolve_for_openai(ref, model=model)
 
-        assert exc_info.value.provider == "openai"  # noqa: S101
-        assert exc_info.value.model == "gpt-4"  # noqa: S101
+        assert result["type"] == "image_url"  # noqa: S101
+        assert result["image_url"]["url"] == "https://example.com/image.png"  # noqa: S101
 
     @pytest.mark.asyncio
     async def test_legacy_path_without_model(self, resolver):

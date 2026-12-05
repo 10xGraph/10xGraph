@@ -25,7 +25,6 @@ import pydantic
 from injectq import InjectQ
 
 from tenxgraph.core.graph.agent import Agent
-from tenxgraph.core.graph.agent_internal.constants import REASONING_DEFAULT
 from tenxgraph.core.graph.state_graph import StateGraph
 from tenxgraph.core.graph.tool_node import ToolNode
 from tenxgraph.core.skills.models import SkillConfig
@@ -357,7 +356,7 @@ class StructuredOutputAgent[StateT: AgentState](_PrebuiltGraph[StateT]):
         extra_messages: list[Message] | None = None,
         trim_context: bool = False,
         tools_tags: set[str] | None = None,
-        reasoning_config: dict[str, Any] | bool | None = REASONING_DEFAULT,  # type: ignore
+        reasoning_config: dict[str, Any] | None = None,
         skills: SkillConfig | None = None,
         memory: MemoryConfig | None = None,
         retry_config: Any = True,

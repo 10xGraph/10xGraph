@@ -20,7 +20,7 @@ class UserSimulatorConfig(BaseModel):
     Attributes:
         model: Model to use for generating user prompts.
         max_invocations: Maximum number of conversation turns.
-        temperature: Temperature for generation.
+        temperature: Temperature for generation; None leaves the model default.
         thinking_enabled: Deprecated, no effect, removed in 2.0.
         thinking_budget: Token budget for thinking (if enabled).
         api_style: OpenAI API style — ``"responses"`` (default) or ``"chat"``
@@ -29,7 +29,7 @@ class UserSimulatorConfig(BaseModel):
 
     model: str = "gemini-2.5-flash"
     max_invocations: int = 10
-    temperature: float = 0.7
+    temperature: float | None = None
     thinking_enabled: bool = False
     thinking_budget: int = 10240
     api_style: str = "responses"
