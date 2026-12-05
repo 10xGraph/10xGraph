@@ -1302,12 +1302,15 @@ class CompiledGraph[StateT: AgentState]:
         """Generate the graph representation.
 
         Returns:
-            A dictionary representing the graph structure.
+            A dictionary representing the graph structure. ``edges`` contains only
+            known node targets. Dynamic routes without a path_map are listed in
+            ``conditional_edges`` with ``targets_known=False`` instead.
         """
         graph = {
             "info": {},
             "nodes": [],
             "edges": [],
+            "conditional_edges": [],
         }
         # Populate the graph with nodes and edges
         for node_name in self._state_graph.nodes:
@@ -1319,6 +1322,17 @@ class CompiledGraph[StateT: AgentState]:
             )
 
         for edge in self._state_graph.edges:
+            if edge.to_node not in self._state_graph.nodes:
+                if edge.condition is not None and not edge.to_node:
+                    graph["conditional_edges"].append(
+                        {"source": edge.from_node, "targets_known": False}
+                    )
+                    logger.warning(
+                        "Conditional edge from '%s' has no known targets; "
+                        "pass path_map to show it in the graph view.",
+                        edge.from_node,
+                    )
+                continue
             graph["edges"].append(
                 {
                     "id": str(uuid4()),

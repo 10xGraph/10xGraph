@@ -633,6 +633,12 @@ class StateGraph[StateT: AgentState]:
 
         # Check that all edge targets exist
         for edge in self.edges:
+            if not edge.to_node and edge.condition is None:
+                raise GraphError(
+                    message=f"Edge from '{edge.from_node}' has an empty target",
+                    error_code="GRAPH_004",
+                    context={"from_node": edge.from_node},
+                )
             if edge.to_node and edge.to_node not in self.nodes:
                 logger.error("Edge '%s' targets non-existent node: %s", edge, edge.to_node)
                 raise GraphError(
