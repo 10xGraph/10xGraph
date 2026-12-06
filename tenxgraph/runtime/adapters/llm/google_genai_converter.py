@@ -145,7 +145,11 @@ class GoogleGenAIConverter(BaseConverter):
             timestamp=datetime.now().timestamp(),
             metadata=metadata,
             usages=usages,
-            raw=None,  # Google GenAI responses are Pydantic models
+            raw=(
+                response.model_dump(mode="json", exclude_none=True, exclude={"sdk_http_response"})
+                if hasattr(response, "model_dump")
+                else None
+            ),
             tools_calls=tools_calls if tools_calls else None,
             parsed_content=parsed,
         )

@@ -472,3 +472,34 @@ class TestGoogleGenAIConverter:
         tc = message.tools_calls[0]
         # No thought_signature attribute on MockPart → key must be absent
         assert "thought_signature" not in tc
+
+
+@pytest.mark.asyncio
+async def test_raw_is_json_serializable_with_binary_thought_signature():
+    """Real responses carry non-UTF-8 thought_signature bytes; raw must still dump to JSON."""
+    import json
+
+    from google.genai import types
+
+    response = types.GenerateContentResponse(
+        candidates=[
+            types.Candidate(
+                content=types.Content(
+                    role="model",
+                    parts=[types.Part(text="hi", thought_signature=b"\x12\xa4\xff\x00")],
+                ),
+                finish_reason=types.FinishReason.STOP,
+            )
+        ],
+        usage_metadata=types.GenerateContentResponseUsageMetadata(
+            prompt_token_count=3, candidates_token_count=1, total_token_count=4
+        ),
+    )
+
+    message = await GoogleGenAIConverter().convert_response(response)
+
+    assert isinstance(message.raw, dict)
+    assert message.raw["candidates"]
+    assert message.raw["usage_metadata"]
+    assert "sdk_http_response" not in message.raw
+    json.dumps(message.model_dump(mode="json"))

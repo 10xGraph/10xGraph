@@ -172,7 +172,7 @@ class OpenAIResponsesConverter(BaseConverter):
                 "response_id": str(resp_id or ""),
             },
             usages=usages,
-            raw=response.model_dump() if hasattr(response, "model_dump") else {},
+            raw=response.model_dump(mode="json") if hasattr(response, "model_dump") else {},
             tools_calls=tool_calls_raw if tool_calls_raw else None,
         )
 
