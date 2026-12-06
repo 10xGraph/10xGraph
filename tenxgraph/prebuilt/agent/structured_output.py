@@ -8,7 +8,8 @@ loop (GENERATE ↔ TOOL) before validation is attempted, so tools and structured
 output work together without extra graph wiring.
 
 Google GenAI cannot combine function calling with a JSON output schema in one
-request. When tools are given and the resolved provider is Google, the agent uses
+request. When tools are given and the resolved provider is Google (the default model
+or any ``model_registry`` entry, since a run can select it per call), the agent uses
 a two-step graph instead: GENERATE (tools, plain text) ↔ TOOL, then FORMAT (schema,
 no tools) turns the finished conversation into the schema, and validation and
 REPAIR loop over FORMAT. OpenAI and Anthropic keep the single-node graph.
@@ -296,8 +297,8 @@ class StructuredOutputAgent[StateT: AgentState](_PrebuiltGraph[StateT]):
                  \\-[invalid, attempts < max]--> REPAIR --> GENERATE
                  \\-[tool calls (if tools provided)]--> TOOL --> GENERATE
 
-    On Google with tools, one request cannot hold both tools and a JSON schema, so
-    the graph has a second step::
+    On Google with tools (default model or any ``model_registry`` entry), one request
+    cannot hold both tools and a JSON schema, so the graph has a second step::
 
         GENERATE (tools, plain text) --[tool calls]--> TOOL --> GENERATE
                  \\-[no tool calls]--> FORMAT (schema, no tools)
@@ -483,10 +484,13 @@ class StructuredOutputAgent[StateT: AgentState](_PrebuiltGraph[StateT]):
         generate_agent = self._build_generate_agent()
         # Google cannot combine function calling with a JSON schema in one request, so
         # with tools it needs a separate FORMAT step.  The provider is read from the
-        # built Agent (it resolves it from ``provider=`` or the model string).
-        two_step = (
-            self._tool_node is not None and getattr(generate_agent, "provider", None) == "google"
+        # built Agent (it resolves it from ``provider=`` or the model string). A registry
+        # entry can be selected per call, so any Google entry also needs the two steps.
+        providers = {getattr(generate_agent, "provider", None)}
+        providers.update(
+            e.provider for e in (getattr(generate_agent, "_model_entries", None) or {}).values()
         )
+        two_step = self._tool_node is not None and "google" in providers
         if two_step:
             generate_agent = self._build_generate_agent(with_schema=False)
         self._graph.add_node("GENERATE", generate_agent)

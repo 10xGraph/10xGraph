@@ -192,6 +192,40 @@ class TestPrebuiltPassthrough:
         assert list(helper._build_format_agent()._model_entries) == ["openai", "vllm"]
         assert list(helper._build_repair_agent()._model_entries) == ["openai", "vllm"]
 
+    def test_structured_output_google_entry_with_tools_uses_format_step(self):
+        registry = {
+            "openai": {"model": "gpt-5-mini", "api_key": "sk-x"},
+            "gemini": {"provider": "google", "model": "gemini-2.5-flash", "api_key": "g-x"},
+        }
+
+        def tool(city: str) -> str:
+            """Weather."""
+            return city
+
+        compiled = StructuredOutputAgent(
+            model="openai", output_schema=Out, tools=[tool], model_registry=registry
+        ).compile()
+        nodes = compiled._state_graph.nodes
+        assert "FORMAT" in nodes
+        assert _agents(compiled)["GENERATE"].output_schema is None
+        assert nodes["FORMAT"].func.agent.output_schema is Out
+
+    def test_structured_output_no_google_entry_keeps_single_node(self):
+        registry = {
+            "openai": {"model": "gpt-5-mini", "api_key": "sk-x"},
+            "claude": {"provider": "anthropic", "model": "claude-sonnet-4-5", "api_key": "a-x"},
+        }
+
+        def tool(city: str) -> str:
+            """Weather."""
+            return city
+
+        compiled = StructuredOutputAgent(
+            model="openai", output_schema=Out, tools=[tool], model_registry=registry
+        ).compile()
+        assert "FORMAT" not in compiled._state_graph.nodes
+        assert _agents(compiled)["GENERATE"].output_schema is Out
+
     def test_supervisor_team_both_agents(self):
         team = SupervisorTeamAgent(
             supervisor_model="openai",
