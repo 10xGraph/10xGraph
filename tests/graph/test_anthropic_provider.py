@@ -5,19 +5,14 @@ from __future__ import annotations
 import os
 import sys
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
 from tenxgraph.core.graph.agent import Agent
 from tenxgraph.core.graph.agent_internal.anthropic import (
     _ANTHROPIC_EXCLUDED_KWARGS,
-    AgentAnthropicMixin,
     apply_reasoning_config,
-)
-from tenxgraph.core.graph.agent_internal.constants import (
-    ANTHROPIC_DEFAULT_MAX_TOKENS,
-    ANTHROPIC_DEFAULT_MAX_TOKENS_STREAMING,
 )
 from tenxgraph.core.llm.client_factory import (
     create_llm_client,
