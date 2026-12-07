@@ -127,6 +127,40 @@ class AgentSkillsMixin:
         )
         return False
 
+    @staticmethod
+    def _preload_entries(value: Any) -> list:
+        """Turn ``state.<preload_from>`` into a list: a str, a list/tuple, else empty."""
+        if isinstance(value, str):
+            return [value]
+        if isinstance(value, list | tuple):
+            return list(value)
+        return []
+
+    def _preload_entry(self, entry: str, config: SkillConfig) -> str | None:
+        """Return the text for one session entry, or ``None`` after a warning."""
+        from tenxgraph.core.skills.activation import format_skill_content, format_skill_resource
+        from tenxgraph.core.skills.loader import SkillResourceError
+
+        registry = self._skills_registry
+        skill_name, slash, path = entry.partition("/")
+        if not slash:
+            content = format_skill_content(
+                registry, skill_name, config, can_read_files=self._skill_files_readable
+            )
+            if not content:
+                logger.warning("Session skill '%s' not found or empty", skill_name)
+            return content or None
+
+        try:
+            text = registry.read_file(skill_name, path, config.max_resource_bytes, text_only=True)
+        except KeyError:
+            logger.warning("Session skill entry '%s': unknown skill '%s'", entry, skill_name)
+            return None
+        except SkillResourceError as exc:
+            logger.warning("Session skill entry '%s' skipped: %s", entry, exc)
+            return None
+        return format_skill_resource(skill_name, path, text)
+
     def _build_skill_prompts(
         self,
         state: Any,
@@ -137,8 +171,11 @@ class AgentSkillsMixin:
         For ``on-demand`` mode: appends the skill catalog (if enabled), and
         re-injects any activated skill whose instructions are no longer in
         the conversation (for example after context trimming).
-        For ``session`` mode: reads ``state.<preload_from>``, loads the
-        matching skill and appends it as a system message.
+        For ``session`` mode: reads ``state.<preload_from>`` (a ``str`` or a
+        ``list[str]``) and appends one system message per entry, in order,
+        dropping duplicates. An entry ``"<skill>"`` is that skill's SKILL.md;
+        ``"<skill>/<path>"`` is a text file inside the skill folder. Entries
+        that cannot be loaded are skipped with a warning; nothing raises.
 
         Args:
             state: Current AgentState.
@@ -162,11 +199,11 @@ class AgentSkillsMixin:
 
         if config.mode == "session":
             field = config.preload_from
-            skill_name: str = ""
-            if field and state is not None:
-                skill_name = getattr(state, field, None) or ""
-
-            if not skill_name:
+            value = getattr(state, field, None) if field and state is not None else None
+            entries = self._preload_entries(value)
+            if any(not isinstance(e, str) for e in entries):
+                logger.warning("Session skill entries that are not strings were skipped")
+            if not entries or entries == [""]:
                 logger.warning(
                     "Skills in session mode require a skill name in state.%s; no skill "
                     "content injected",
@@ -174,14 +211,10 @@ class AgentSkillsMixin:
                 )
                 return effective_system_prompt
 
-            content = format_skill_content(
-                registry, skill_name, config, can_read_files=self._skill_files_readable
-            )
-            if content:
-                logger.debug("Skill loaded (session mode): %s", skill_name)
-                effective_system_prompt.append({"role": "system", "content": content})
-            else:
-                logger.warning("Session skill '%s' not found or empty", skill_name)
+            for entry in dict.fromkeys(e for e in entries if isinstance(e, str)):
+                content = self._preload_entry(entry, config)
+                if content:
+                    effective_system_prompt.append({"role": "system", "content": content})
             return effective_system_prompt
 
         # ── on-demand mode ───────────────────────────────────────────────────

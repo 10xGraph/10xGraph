@@ -380,6 +380,8 @@ def read_skill_file(
     rel_path: str,
     max_bytes: int,
     list_limit: int = DEFAULT_MAX_LISTED_FILES,
+    *,
+    text_only: bool = False,
 ) -> str:
     """Read a file bundled with a skill as text.
 
@@ -389,13 +391,19 @@ def read_skill_file(
     are described instead of dumped. Content beyond *max_bytes* is truncated
     with a note. A directory path returns a listing of its files.
 
+    With ``text_only=True`` a directory or binary file raises instead of
+    returning a listing or description.
+
     Raises:
         SkillResourceError: If the path is invalid, escapes the skill directory,
-            does not exist, or cannot be read.
+            does not exist, or cannot be read (or, with ``text_only``, is a
+            directory or binary file).
     """
     target, normalised = resolve_skill_path(meta, rel_path)
 
     if target.is_dir():
+        if text_only:
+            raise SkillResourceError(f"'{normalised}' is a directory, not a text file")
         subdir = "" if normalised == "." else normalised
         files, truncated = list_skill_files(meta, limit=list_limit, subdir=subdir)
         if not files:
@@ -415,6 +423,8 @@ def read_skill_file(
         raise SkillResourceError(f"Could not read '{normalised}': {exc}") from exc
 
     if b"\x00" in data[:_BINARY_SNIFF_BYTES]:
+        if text_only:
+            raise SkillResourceError(f"'{normalised}' is a binary file")
         return (
             f"'{normalised}' is a binary file ({size} bytes); its content cannot be shown as text."
         )

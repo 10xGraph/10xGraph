@@ -369,6 +369,124 @@ class TestBuildSkillPromptsSessionMode:
 
 
 # ────────────────────────────────────────────────────────────────────────────
+# 3b. preload list: skills and skill files
+# ────────────────────────────────────────────────────────────────────────────
+
+
+class TestPreloadList:
+    def _setup(self, tmp_path: Path):
+        fashion = _make_skill_dir(tmp_path, "fashion", body="Fashion body")
+        _make_skill_dir(tmp_path, "bridal", body="Bridal body")
+        (fashion / "references").mkdir()
+        (fashion / "references" / "colors.md").write_text("Red & blue", encoding="utf-8")
+        mixin = _make_mixin(tool_node=None)
+        config = SkillConfig(skills_dir=str(tmp_path), mode="session", preload_from="SKILLS")
+        mixin._setup_skills(config)
+        return mixin, config, fashion
+
+    def _build(self, mixin, value):
+        base = [{"role": "system", "content": "Be helpful"}]
+        result = mixin._build_skill_prompts(SimpleNamespace(SKILLS=value), base)
+        assert result[0] == base[0]
+        return [m["content"] for m in result[1:]]
+
+    def test_str_entry_matches_format_skill_content(self, tmp_path: Path):
+        from tenxgraph.core.skills.activation import format_skill_content
+
+        mixin, config, _ = self._setup(tmp_path)
+        expected = format_skill_content(
+            mixin._skills_registry, "fashion", config, can_read_files=mixin._skill_files_readable
+        )
+        assert self._build(mixin, "fashion") == [expected]
+        assert self._build(mixin, ["fashion"]) == [expected]
+
+    def test_list_injects_skill_and_resource_in_order(self, tmp_path: Path):
+        from tenxgraph.core.skills.activation import format_skill_resource
+
+        mixin, _, _ = self._setup(tmp_path)
+        out = self._build(mixin, ["bridal", "fashion/references/colors.md", "fashion"])
+        assert len(out) == 3
+        assert out[0].startswith('<skill_content name="bridal">')
+        assert out[1] == format_skill_resource("fashion", "references/colors.md", "Red & blue")
+        assert out[2].startswith('<skill_content name="fashion">')
+
+    def test_missing_skill_and_file_skipped_with_warning(self, tmp_path: Path, caplog):
+        mixin, _, _ = self._setup(tmp_path)
+        with caplog.at_level("WARNING"):
+            out = self._build(
+                mixin, ["nope", "nope/a.md", "fashion/missing.md", "fashion/references/colors.md"]
+            )
+        assert len(out) == 1
+        assert 'path="references/colors.md"' in out[0]
+        assert "nope" in caplog.text
+        assert "missing.md" in caplog.text
+
+    def test_path_escape_rejected(self, tmp_path: Path, caplog):
+        mixin, _, fashion = self._setup(tmp_path)
+        (fashion / "link.md").symlink_to(tmp_path / "bridal" / "SKILL.md")
+        entries = [
+            "fashion/../bridal/SKILL.md",
+            "fashion//etc/passwd",
+            "fashion/link.md",
+        ]
+        with caplog.at_level("WARNING"):
+            out = self._build(mixin, entries)
+        assert out == []
+        assert "Bridal body" not in caplog.text
+        assert caplog.text.count("skipped") == 3
+
+    def test_directory_and_binary_skipped(self, tmp_path: Path, caplog):
+        mixin, _, fashion = self._setup(tmp_path)
+        (fashion / "logo.bin").write_bytes(b"\x00\x01\x02")
+        with caplog.at_level("WARNING"):
+            out = self._build(mixin, ["fashion/references", "fashion/logo.bin"])
+        assert out == []
+        assert "directory" in caplog.text
+        assert "binary" in caplog.text
+
+    def test_duplicates_dropped_keeping_first(self, tmp_path: Path):
+        mixin, _, _ = self._setup(tmp_path)
+        out = self._build(mixin, ["fashion", "bridal", "fashion"])
+        assert [o.split('"')[1] for o in out] == ["fashion", "bridal"]
+
+    def test_repeated_calls_byte_identical(self, tmp_path: Path):
+        mixin, _, _ = self._setup(tmp_path)
+        entries = ["fashion/references/colors.md", "bridal", "fashion"]
+        assert self._build(mixin, entries) == self._build(mixin, entries)
+
+    @pytest.mark.parametrize("value", [[], "", None])
+    def test_empty_value_injects_nothing(self, tmp_path: Path, caplog, value):
+        mixin, _, _ = self._setup(tmp_path)
+        with caplog.at_level("WARNING"):
+            assert self._build(mixin, value) == []
+        assert "require a skill name" in caplog.text
+
+    def test_read_skill_resource_tool_output_unchanged(self, tmp_path: Path):
+        from tenxgraph.core.skills.activation import make_read_skill_resource_tool
+
+        mixin, config, _ = self._setup(tmp_path)
+        tool = make_read_skill_resource_tool(mixin._skills_registry, config)
+        assert tool("fashion", "references/colors.md") == (
+            '<skill_resource skill="fashion" path="references/colors.md">\nRed & blue\n'
+            "</skill_resource>"
+        )
+
+    def test_non_iterable_value_injects_nothing_without_raising(self, tmp_path: Path, caplog):
+        mixin, _, _ = self._setup(tmp_path)
+        with caplog.at_level("WARNING"):
+            assert self._build(mixin, 42) == []
+        assert "require a skill name" in caplog.text
+
+    def test_non_string_items_skipped_with_warning(self, tmp_path: Path, caplog):
+        mixin, _, _ = self._setup(tmp_path)
+        with caplog.at_level("WARNING"):
+            out = self._build(mixin, ["fashion", {"x": 1}, ["y"]])
+        assert len(out) == 1
+        assert out[0].startswith('<skill_content name="fashion">')
+        assert "not strings were skipped" in caplog.text
+
+
+# ────────────────────────────────────────────────────────────────────────────
 # 4. on-demand mode still works (regression guard)
 # ────────────────────────────────────────────────────────────────────────────
 

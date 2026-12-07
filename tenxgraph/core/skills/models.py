@@ -149,17 +149,29 @@ class SkillConfig(BaseModel):
     """
 
     preload_from: str | None = None
-    """Name of the ``AgentState`` field that contains the skill name to load.
+    """Name of the ``AgentState`` field that selects what to preload.
 
     Only used when ``mode="session"``.  The framework reads
-    ``state.<preload_from>`` at the start of every call to resolve which
-    SKILL.md to inject as a system message.
+    ``state.<preload_from>`` at the start of every call. The value is a
+    ``str`` or a ``list[str]``; each entry is injected as its own system
+    message, in list order, after the system prompts. Duplicates are dropped
+    (first one wins). An entry is either:
+
+    * ``"<skill>"``: the skill's SKILL.md.
+    * ``"<skill>/<relative/path>"``: a text file inside that skill's folder,
+      wrapped like the ``read_skill_resource`` tool output. The entry is split
+      on the first ``/``; the path cannot leave the skill folder.
+
+    A missing skill, a missing file, a directory or a binary file logs a
+    warning and is skipped; it never raises. ``hot_reload`` applies to SKILL.md
+    bodies only; resource files are not cached and are read on every call.
 
     Example::
 
         class FashionState(AgentState):
-            SKILL_NAME: str = ""
+            SKILL_NAME: str | list[str] = ""
 
+        # state.SKILL_NAME = ["fashion", "fashion/references/colors.md"]
         SkillConfig(
             skills_dir="./skills/",
             mode="session",

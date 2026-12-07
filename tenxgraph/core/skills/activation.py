@@ -237,6 +237,15 @@ def make_activate_skill_tool(
     return activate_skill
 
 
+def format_skill_resource(skill_name: str, path: str, text: str) -> str:
+    """Wrap a bundled file's text the way ``read_skill_resource`` returns it."""
+    return (
+        f'<skill_resource skill="{escape(skill_name)}" path="{escape(path)}">\n'
+        f"{text}\n"
+        "</skill_resource>"
+    )
+
+
 def make_read_skill_resource_tool(registry: SkillsRegistry, config: SkillConfig) -> Callable:
     """Create the ``read_skill_resource`` tool."""
 
@@ -257,11 +266,7 @@ def make_read_skill_resource_tool(registry: SkillsRegistry, config: SkillConfig)
             return ToolResult(message=f"{exc}. Bundled files: {listing}", is_error=True)
 
         logger.debug("Skill resource read: '%s' from skill '%s'", path, skill_name)
-        return (
-            f'<skill_resource skill="{escape(skill_name)}" path="{escape(path)}">\n'
-            f"{text}\n"
-            "</skill_resource>"
-        )
+        return format_skill_resource(skill_name, path, text)
 
     read_skill_resource.__doc__ = (
         "Read a file bundled with a skill: reference docs, scripts (such as .py or .sh "
