@@ -136,12 +136,13 @@ class AgentSkillsMixin:
             return list(value)
         return []
 
-    def _preload_entry(self, entry: str, config: SkillConfig) -> str | None:
+    def _preload_entry(
+        self, entry: str, config: SkillConfig, registry: SkillsRegistry
+    ) -> str | None:
         """Return the text for one session entry, or ``None`` after a warning."""
         from tenxgraph.core.skills.activation import format_skill_content, format_skill_resource
         from tenxgraph.core.skills.loader import SkillResourceError
 
-        registry = self._skills_registry
         skill_name, slash, path = entry.partition("/")
         if not slash:
             content = format_skill_content(
@@ -212,7 +213,7 @@ class AgentSkillsMixin:
                 return effective_system_prompt
 
             for entry in dict.fromkeys(e for e in entries if isinstance(e, str)):
-                content = self._preload_entry(entry, config)
+                content = self._preload_entry(entry, config, registry)
                 if content:
                     effective_system_prompt.append({"role": "system", "content": content})
             return effective_system_prompt
