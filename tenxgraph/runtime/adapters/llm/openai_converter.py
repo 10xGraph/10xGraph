@@ -115,7 +115,7 @@ class OpenAIConverter(BaseConverter):
             timestamp=datetime.now().timestamp(),
             metadata=metadata,
             usages=usages,
-            raw=response.model_dump() if hasattr(response, "model_dump") else {},
+            raw=response.model_dump(mode="json") if hasattr(response, "model_dump") else {},
             tools_calls=final_tool_calls if final_tool_calls else None,
         )
 

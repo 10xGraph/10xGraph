@@ -102,8 +102,10 @@ class GoogleGenAIConverter(BaseConverter):
                 getattr(feedback, "block_reason", None),
             )
             logger.debug("Google GenAI response: %s", log_safe(response, 2000))
-            # Return empty message if no candidates
-            return self._create_empty_message()
+            # Return empty message if no candidates; blocked prompts still bill input tokens
+            return self._create_empty_message(
+                raw=self._dump_raw(response), usages=self._extract_usage_metadata(response)
+            )
 
         # Take the first candidate
         candidate = candidates[0]
@@ -145,12 +147,22 @@ class GoogleGenAIConverter(BaseConverter):
             timestamp=datetime.now().timestamp(),
             metadata=metadata,
             usages=usages,
-            raw=None,  # Google GenAI responses are Pydantic models
+            raw=self._dump_raw(response),
             tools_calls=tools_calls if tools_calls else None,
             parsed_content=parsed,
         )
 
-    def _create_empty_message(self) -> Message:
+    def _dump_raw(self, response: Any) -> dict[str, Any] | None:
+        """JSON-safe dump of the provider response, without the HTTP envelope."""
+        if hasattr(response, "model_dump"):
+            return response.model_dump(
+                mode="json", exclude_none=True, exclude={"sdk_http_response"}
+            )
+        return None
+
+    def _create_empty_message(
+        self, raw: dict[str, Any] | None = None, usages: TokenUsages | None = None
+    ) -> Message:
         """Create an empty assistant message."""
         return Message(
             message_id=generate_id(),
@@ -158,6 +170,8 @@ class GoogleGenAIConverter(BaseConverter):
             content=[],
             timestamp=datetime.now().timestamp(),
             metadata={"provider": "google_genai", "model": ""},
+            raw=raw,
+            usages=usages,
         )
 
     def _extract_usage_metadata(self, response: Any) -> TokenUsages:

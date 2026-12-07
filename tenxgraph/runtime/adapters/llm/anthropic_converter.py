@@ -206,7 +206,7 @@ class AnthropicConverter(BaseConverter):
             timestamp=datetime.now().timestamp(),
             metadata=metadata,
             usages=usages,
-            raw=response.model_dump() if hasattr(response, "model_dump") else {},
+            raw=response.model_dump(mode="json") if hasattr(response, "model_dump") else {},
             tools_calls=tool_calls or None,
         )
 
@@ -243,7 +243,7 @@ class AnthropicConverter(BaseConverter):
             timestamp=datetime.now().timestamp(),
             metadata=metadata,
             usages=usages,
-            raw=response.model_dump() if hasattr(response, "model_dump") else {},
+            raw=response.model_dump(mode="json") if hasattr(response, "model_dump") else {},
         )
 
     async def convert_streaming_response(  # type: ignore[override]

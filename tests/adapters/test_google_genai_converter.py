@@ -472,3 +472,62 @@ class TestGoogleGenAIConverter:
         tc = message.tools_calls[0]
         # No thought_signature attribute on MockPart → key must be absent
         assert "thought_signature" not in tc
+
+
+@pytest.mark.asyncio
+async def test_raw_is_json_serializable_with_binary_thought_signature():
+    """Real responses carry non-UTF-8 thought_signature bytes; raw must still dump to JSON."""
+    import json
+
+    from google.genai import types
+
+    response = types.GenerateContentResponse(
+        candidates=[
+            types.Candidate(
+                content=types.Content(
+                    role="model",
+                    parts=[types.Part(text="hi", thought_signature=b"\x12\xa4\xff\x00")],
+                ),
+                finish_reason=types.FinishReason.STOP,
+            )
+        ],
+        usage_metadata=types.GenerateContentResponseUsageMetadata(
+            prompt_token_count=3, candidates_token_count=1, total_token_count=4
+        ),
+    )
+
+    message = await GoogleGenAIConverter().convert_response(response)
+
+    assert isinstance(message.raw, dict)
+    assert message.raw["candidates"]
+    assert message.raw["usage_metadata"]
+    assert "sdk_http_response" not in message.raw
+    json.dumps(message.model_dump(mode="json"))
+
+
+@pytest.mark.asyncio
+async def test_blocked_prompt_keeps_raw_and_usages():
+    """A prompt blocked by Gemini has no candidates but still bills input tokens."""
+    import json
+
+    from google.genai import types
+
+    response = types.GenerateContentResponse(
+        candidates=None,
+        prompt_feedback=types.GenerateContentResponsePromptFeedback(
+            block_reason=types.BlockedReason.SAFETY
+        ),
+        usage_metadata=types.GenerateContentResponseUsageMetadata(
+            prompt_token_count=7, total_token_count=7
+        ),
+        sdk_http_response=types.HttpResponse(headers={"x-test": "1"}),
+    )
+
+    message = await GoogleGenAIConverter().convert_response(response)
+
+    assert message.content == []
+    assert isinstance(message.raw, dict)
+    assert message.raw["prompt_feedback"]["block_reason"] == "SAFETY"
+    assert "sdk_http_response" not in message.raw
+    assert message.usages.prompt_tokens == 7
+    json.dumps(message.model_dump(mode="json"))
