@@ -176,7 +176,7 @@ class SkillsRegistry:
             return [], False
         return list_skill_files(meta, limit=limit)
 
-    def read_file(self, name: str, path: str, max_bytes: int) -> str:
+    def read_file(self, name: str, path: str, max_bytes: int, *, text_only: bool = False) -> str:
         """Read a bundled file as text (see :func:`loader.read_skill_file`).
 
         Raises:
@@ -186,7 +186,7 @@ class SkillsRegistry:
         meta = self._skills.get(name)
         if meta is None:
             raise KeyError(name)
-        return read_skill_file(meta, path, max_bytes)
+        return read_skill_file(meta, path, max_bytes, text_only=text_only)
 
     # -- prompt helpers -----------------------------------------------------
 

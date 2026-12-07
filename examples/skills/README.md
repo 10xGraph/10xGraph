@@ -5,7 +5,7 @@ section: Examples
 group: "Agent patterns"
 order: 190
 label: Skills
-updated: "2026-10-28"
+updated: "2026-12-07"
 faq:
   - question: What is the difference between on-demand and session mode?
     answer: In on-demand mode the system prompt lists each skill's name and description and the model calls activate_skill when a request matches. In session mode the framework preloads one skill named by a state field before every call, with no catalog and no extra tool round trip.
@@ -41,6 +41,7 @@ export ANTHROPIC_API_KEY=...
 python examples/skills/on_demand.py          # two scripted questions
 python examples/skills/on_demand.py --chat   # interactive prompt, type quit to stop
 python examples/skills/session_mode.py
+python examples/skills/session_preload_list.py
 ```
 
 ## How it works
@@ -86,6 +87,18 @@ Each request sets the field through the partial `state` input:
 ```
 
 Set that field from the authenticated tenant on the server, not from client input, or a user could switch to another tenant's persona.
+
+Preload several skills and single files with a list. `state.<preload_from>` may be a `str` or a `list[str]`. Entry `"<skill>"` preloads its SKILL.md, and entry `"<skill>/<rel/path>"` preloads one text file from that skill folder, wrapped as `<skill_resource ...>`. `session_preload_list.py` changes the list between two turns on one thread:
+
+```python
+class DevState(AgentState):
+    SKILLS: list[str] = []
+
+# turn 1
+{"messages": [...], "state": {"SKILLS": ["software-engineering", "software-engineering/subdomains/backend.md", "code-review"]}}
+# turn 2
+{"messages": [...], "state": {"SKILLS": ["software-engineering", "software-engineering/subdomains/frontend.md"]}}
+```
 
 Before shipping, validate:
 
