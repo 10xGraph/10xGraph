@@ -507,6 +507,7 @@ class RAGAgent[StateT: AgentState](_PrebuiltGraph[StateT]):
             logger.debug("RAGAgent SYNTHESIZE: passing %d docs.", len(docs))
             return await agent.execute(state, config, request_blocks=[_build_documents_block(docs)])
 
+        _synthesize.agent = agent  # type: ignore[attr-defined]
         return _synthesize
 
     # ------------------------------------------------------------------

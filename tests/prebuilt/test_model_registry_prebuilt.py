@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import json
 from types import SimpleNamespace
 from typing import Any
@@ -16,11 +17,14 @@ from tenxgraph.core.graph.agent import Agent
 from tenxgraph.core.state import AgentState, Message
 from tenxgraph.prebuilt.agent import (
     PlanActReflectAgent,
+    RAGAgent,
     ReactAgent,
     StructuredOutputAgent,
     SupervisorTeamAgent,
+    SwarmAgent,
 )
 from tenxgraph.prebuilt.agent.supervisor_team import WorkerConfig
+from tenxgraph.prebuilt.agent.swarm import SwarmMemberConfig
 from tenxgraph.storage.checkpointer import InMemoryCheckpointer
 from tenxgraph.utils.constants import END
 
@@ -130,6 +134,32 @@ class TestGraphInfo:
         ).compile()
         assert _info_models(compiled) == {"SUPERVISOR": EXPECTED, "RESPOND": EXPECTED}
 
+    def test_supervisor_worker_registry_listed(self):
+        worker = Agent(model="openai", model_registry=REGISTRY)
+        compiled = SupervisorTeamAgent(
+            supervisor_model="gpt-5-mini",
+            workers={"W": WorkerConfig(description="d", agent=worker)},
+        ).compile()
+        assert _info_models(compiled) == {"W": EXPECTED}
+
+    def test_rag_synthesize_listed(self):
+        compiled = RAGAgent(
+            store=MagicMock(), agent=Agent(model="openai", model_registry=REGISTRY)
+        ).compile()
+        assert _info_models(compiled) == {"SYNTHESIZE": EXPECTED}
+
+    def test_swarm_member_listed(self):
+        compiled = SwarmAgent(
+            members={
+                "A": SwarmMemberConfig(
+                    agent=Agent(model="openai", model_registry=REGISTRY), can_handoff_to=["B"]
+                ),
+                "B": SwarmMemberConfig(agent=Agent(model="gpt-5-mini")),
+            },
+            entry="A",
+        ).compile()
+        assert _info_models(compiled) == {"A": EXPECTED}
+
 
 class TestPrebuiltPassthrough:
     def test_react(self):
@@ -161,6 +191,40 @@ class TestPrebuiltPassthrough:
         helper = StructuredOutputAgent(model="openai", output_schema=Out, model_registry=REGISTRY)
         assert list(helper._build_format_agent()._model_entries) == ["openai", "vllm"]
         assert list(helper._build_repair_agent()._model_entries) == ["openai", "vllm"]
+
+    def test_structured_output_google_entry_with_tools_uses_format_step(self):
+        registry = {
+            "openai": {"model": "gpt-5-mini", "api_key": "sk-x"},
+            "gemini": {"provider": "google", "model": "gemini-2.5-flash", "api_key": "g-x"},
+        }
+
+        def tool(city: str) -> str:
+            """Weather."""
+            return city
+
+        compiled = StructuredOutputAgent(
+            model="openai", output_schema=Out, tools=[tool], model_registry=registry
+        ).compile()
+        nodes = compiled._state_graph.nodes
+        assert "FORMAT" in nodes
+        assert _agents(compiled)["GENERATE"].output_schema is None
+        assert nodes["FORMAT"].func.agent.output_schema is Out
+
+    def test_structured_output_no_google_entry_keeps_single_node(self):
+        registry = {
+            "openai": {"model": "gpt-5-mini", "api_key": "sk-x"},
+            "claude": {"provider": "anthropic", "model": "claude-sonnet-4-5", "api_key": "a-x"},
+        }
+
+        def tool(city: str) -> str:
+            """Weather."""
+            return city
+
+        compiled = StructuredOutputAgent(
+            model="openai", output_schema=Out, tools=[tool], model_registry=registry
+        ).compile()
+        assert "FORMAT" not in compiled._state_graph.nodes
+        assert _agents(compiled)["GENERATE"].output_schema is Out
 
     def test_supervisor_team_both_agents(self):
         team = SupervisorTeamAgent(
@@ -232,3 +296,13 @@ class TestUnknownModelBeforeRun:
                 (plain, {"thread_id": "c", "model": "gpt-4o"}),
             ):
                 await target.ainvoke(self._input(), config)
+
+
+@pytest.mark.parametrize(
+    "cls",
+    [ReactAgent, PlanActReflectAgent, StructuredOutputAgent, SupervisorTeamAgent],
+)
+async def test_registry_params_are_explicit_in_signature(cls):
+    params = inspect.signature(cls).parameters
+    assert "model_registry" in params
+    assert "model_config_key" in params
