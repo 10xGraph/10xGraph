@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import warnings
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -106,10 +107,20 @@ GOOGLE_THINKING_BUDGET_BY_EFFORT = {
 
 
 def check_reasoning_config(value: Any) -> dict[str, Any] | None:
-    """Return ``value`` as a dict or None; True and False raise TypeError."""
+    """Return ``value`` as a dict or None.
+
+    ``True`` and ``False`` are deprecated: they warn and return None (nothing is sent).
+    Removal in 2.0.
+    """
     if isinstance(value, bool):
-        raise TypeError(
-            'reasoning_config takes a dict such as {"effort": "low"}, or omit it to send '
-            f"nothing; got {value!r}."
+        # stacklevel 4: this -> resolve_entry -> Agent.__init__ -> the caller's code.
+        warnings.warn(
+            f"reasoning_config={value!r} is deprecated and is ignored: it sends no reasoning "
+            "parameter, so the model uses its own default (Claude does not think by default). "
+            'Pass a dict such as {"effort": "medium"}, or omit it. Bool support is removed '
+            "in 10xgraph 2.0.",
+            DeprecationWarning,
+            stacklevel=4,
         )
+        return None
     return value or None

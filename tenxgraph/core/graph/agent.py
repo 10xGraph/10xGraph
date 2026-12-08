@@ -170,9 +170,11 @@ class Agent(
                 memory tools and system prompts.
             reasoning_config: Reasoning control as a dict. Omitted (or None) sends no
                 reasoning parameter, so the model uses its own default. ``True`` and ``False``
-                raise ``TypeError``. ``{"effort": "low" | "medium" | "high"}`` works on every
-                provider: OpenAI ``reasoning.effort``, Claude ``output_config.effort`` with
-                adaptive thinking, Google ``thinking_budget`` (low 512, medium 8192, high
+                are deprecated: they warn (``DeprecationWarning``) and are treated as omitted,
+                so ``True`` does not turn thinking on. Removed in 2.0.
+                ``{"effort": "low" | "medium" | "high"}`` works on every provider:
+                OpenAI ``reasoning.effort``, Claude ``output_config.effort`` with adaptive
+                thinking, Google ``thinking_budget`` (low 512, medium 8192, high
                 24576). Any other key goes to the provider as given (``summary``,
                 ``thinking_level``, ``thinking_budget``, ``display``). Claude gets
                 ``display: "summarized"`` unless the dict has its own ``display``.
