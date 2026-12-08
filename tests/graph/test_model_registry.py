@@ -298,10 +298,14 @@ class TestEntrySettings:
         assert b["reasoning"] is None  # the Agent set none
 
     @pytest.mark.parametrize("value", [True, False])
-    def test_bool_reasoning_in_entry_raises(self, created, value):
+    async def test_bool_reasoning_in_entry_is_deprecated_and_sends_nothing(
+        self, created, calls, value
+    ):
         registry = {"a": {"model": "gpt-4o", "reasoning_config": value}}
-        with pytest.raises(TypeError, match="effort"):
-            _agent(model="a", model_registry=registry)
+        with pytest.warns(DeprecationWarning, match="deprecated and is ignored"):
+            agent = _agent(model="a", model_registry=registry)
+        await _run(agent, {})
+        assert calls[0]["reasoning"] is None
 
     async def test_entry_dict_wins_over_agent_dict(self, created, calls):
         registry = {

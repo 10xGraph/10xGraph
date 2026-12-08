@@ -35,7 +35,7 @@ From `1.0.0` on, `10xgraph`, `10xgraph-api` and `10xgraph-client` are versioned 
 
 ---
 
-## [Unreleased]
+## [1.1.0rc2] - 2026-12-08
 
 Core no longer keeps lists of model names. Model-specific values are now set by the
 developer, so a new model release needs no framework update.
@@ -46,11 +46,11 @@ This release breaks the deprecation policy above on purpose. The removed values 
 behavior from model lists that went stale with every new model. Keeping them for one
 more minor release would have kept those lists.
 
-- **`reasoning_config` no longer accepts `True` or `False`.** It is `dict | None`, and a
-  bool raises `TypeError`. Migration: replace `True` with `{"effort": "medium"}` (or the
-  effort you want), and replace `False` with the provider's own "off" value, for example
-  `{"thinking_budget": 0}` on Gemini 2.5 Flash, or the lowest effort the OpenAI model
-  accepts. You can also omit it.
+- **`reasoning_config=True` no longer turns thinking on.** A bool is deprecated (see
+  Deprecated): it is ignored and treated as omitted, so no reasoning parameter is sent.
+  Pass `{"effort": "medium"}` (or the effort you want) where you used `True`. Where you
+  used `False`, omit it, or use the provider's own "off" value, for example
+  `{"thinking_budget": 0}` on Gemini 2.5 Flash.
 - **Omitting `reasoning_config` now sends nothing.** Every provider applies its own model
   default:
   - OpenAI reasoning models use their default effort. On gpt-5 that is `medium`, which
@@ -91,6 +91,11 @@ more minor release would have kept those lists.
   - The helpers `reasoning_mode`, `default_reasoning_config`, `is_default_reasoning`,
     `reasoning_for`, `rejects_sampling` and `is_reasoning_rejected`.
 
+### Added
+
+- Skills in `session` mode take a preload list. `state.<preload_from>` can be a `str` or a `list[str]`, and each entry becomes its own system message, in order, with duplicates dropped. An entry `"<skill>"` is that skill's SKILL.md; `"<skill>/<path>"` is a text file inside the skill folder, wrapped like the `read_skill_resource` output and unable to leave the skill folder. A missing skill or file, a directory or a binary file logs a warning and is skipped; nothing raises. A single `str` works as before. Resource files are read on every call (`hot_reload` applies to SKILL.md only). `SkillsRegistry.read_file` and `read_skill_file` take `text_only=True`, which raises `SkillResourceError` for a directory or binary file instead of describing it. Example: `state.SKILL_NAME = ["fashion", "fashion/references/colors.md"]`.
+- `ReactAgent`, `PlanActReflectAgent`, `StructuredOutputAgent` and `SupervisorTeamAgent` take `model_registry` and `model_config_key`, passed to their inner `Agent` instances as on `Agent`. With a registry, `model`, `plan_model`, `reflect_model` and `supervisor_model` name registry entries, and `config[model_config_key]` picks one per call. `SupervisorTeamAgent` applies it to the supervisor and respond agents only; workers keep the registry of their own `Agent`.
+
 ### Changed
 
 - When `reasoning_config` is a dict and has no `display` key, Claude requests get
@@ -99,6 +104,8 @@ more minor release would have kept those lists.
   priority.
 - Media capabilities are set per provider, not per model name. Every OpenAI and Google
   model gets that provider's limits.
+- **Behaviour change: `CompiledGraph.generate_graph()` lists a conditional edge without a `path_map` under `conditional_edges`** (`{"source": ..., "targets_known": False}`) instead of putting an edge with an empty target into `edges`, and logs a warning that suggests passing `path_map`. `edges` now holds only edges to known nodes. The result has a new `conditional_edges` key (empty when every conditional edge has targets).
+- `StructuredOutputAgent` also uses the two-step Google graph (GENERATE, then FORMAT) when tools are given and any `model_registry` entry is a Google model, since a run can pick that entry per call.
 
 ### Fixed
 
@@ -111,6 +118,9 @@ more minor release would have kept those lists.
   - The user simulator and `UserSimulatorConfig` defaulted to 0.7.
 
   These defaults returned errors on OpenAI reasoning models. A temperature is now sent only when you set one.
+- `StateGraph.compile()` raises `GraphError` (`GRAPH_004`) for a static edge with an empty target. Before, it passed compile.
+- The provider's raw response is stored as JSON-safe data on OpenAI, Anthropic and Gemini messages (`model_dump(mode="json")`), so saving or serializing a message with `raw` no longer fails on non-JSON values. Gemini messages now keep `raw` (it was `None`), without the HTTP envelope.
+- When Gemini returns no candidates (for example a blocked prompt), the empty message keeps `raw` and the token usage, so the input tokens that were billed are still counted.
 
 ## [1.1.0rc1] - 2026-11-30
 
@@ -212,6 +222,7 @@ more minor release would have kept those lists.
 
 ### Deprecated
 
+- `reasoning_config=True` and `reasoning_config=False` (on `Agent` and in `model_registry` entries) are deprecated and will be removed in 2.0. They emit a `DeprecationWarning` and are ignored: the value is treated as omitted, so no reasoning parameter is sent and the model uses its own default. `True` no longer turns thinking on (see Breaking); pass a dict such as `{"effort": "medium"}`.
 - `BaseContextManager.atrim_context` is deprecated and emits a `DeprecationWarning`. It now returns `await call_sync_or_async(self.trim_context, state)`, is no longer abstract and is no longer called by the framework. Call `trim_context` instead. Removal in 2.0.
 - `UUIDGenerator` is deprecated and will be removed in 2.0. It is now a subclass of `DefaultIDGenerator` (which makes uuid4 strings) and warns when constructed; use `DefaultIDGenerator`.
 - `AsyncIDGenerator` is deprecated and will be removed in 2.0. It still works and warns when constructed. For an external or async id source, subclass `BaseIDGenerator` with your own `async def generate()`; async generators stay supported.

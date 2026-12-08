@@ -2051,10 +2051,11 @@ class TestAgentInit:
             assert agent.reasoning_config is None, provider
 
     @pytest.mark.parametrize("value", [True, False])
-    def test_bool_reasoning_raises_type_error(self, value):
+    def test_bool_reasoning_is_deprecated_and_ignored(self, value):
         with patch.object(Agent, "_create_client", return_value=MagicMock()):
-            with pytest.raises(TypeError, match="effort"):
-                Agent(model="gpt-4o", provider="openai", reasoning_config=value)
+            with pytest.warns(DeprecationWarning, match="deprecated and is ignored"):
+                agent = Agent(model="gpt-4o", provider="openai", reasoning_config=value)
+        assert agent.reasoning_config is None
 
     def test_omitted_google_request_sends_no_thinking(self):
         with patch.object(Agent, "_create_client", return_value=_make_google_client_mock()):

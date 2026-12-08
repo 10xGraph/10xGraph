@@ -169,9 +169,10 @@ class TestChatReasoning:
         assert kwargs["extra_body"]["reasoning"] == {"effort": "low"}
 
     @pytest.mark.parametrize("value", [True, False])
-    async def test_bool_raises_type_error(self, value):
-        with pytest.raises(TypeError, match="effort"):
-            _agent(_client(), api_style="chat", reasoning_config=value)
+    async def test_bool_is_deprecated_and_ignored(self, value):
+        with pytest.warns(DeprecationWarning, match="deprecated and is ignored"):
+            agent = _agent(_client(), api_style="chat", reasoning_config=value)
+        assert agent.reasoning_config is None
 
 
 @pytest.mark.asyncio
@@ -207,9 +208,10 @@ class TestReactAgentChatReasoning:
 class TestReactAgentReasoningConfig:
     _react = TestReactAgentChatReasoning._react
 
-    def test_bool_raises_type_error(self):
-        with pytest.raises(TypeError):
-            self._react(_client(), reasoning_config=False)
+    def test_bool_is_deprecated_and_ignored(self):
+        with pytest.warns(DeprecationWarning, match="deprecated and is ignored"):
+            react = self._react(_client(), reasoning_config=False)
+        assert react.reasoning_config is None
 
     def test_omitted_config_is_none_on_every_provider(self):
         with patch.object(Agent, "_create_client", return_value=MagicMock()):
