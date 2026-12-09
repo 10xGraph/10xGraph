@@ -292,6 +292,31 @@ class TestCallbackManagerOnError:
         assert result is None
 
     @pytest.mark.asyncio
+    async def test_later_none_does_not_erase_an_earlier_recovery_message(self):
+        manager = CallbackManager()
+        context = CallbackContext(invocation_type=InvocationType.AI, node_name="node")
+        recovery = Message.text_message("Recovered", role="assistant")
+
+        manager.register_on_error(InvocationType.AI, lambda ctx, inp, err: recovery)
+        manager.register_on_error(InvocationType.AI, lambda ctx, inp, err: None)
+
+        result = await manager.execute_on_error(context, "input", Exception("err"))
+        assert result is recovery
+
+    @pytest.mark.asyncio
+    async def test_last_recovery_message_wins_when_multiple_callbacks_recover(self):
+        manager = CallbackManager()
+        context = CallbackContext(invocation_type=InvocationType.AI, node_name="node")
+        first = Message.text_message("First recovery", role="assistant")
+        last = Message.text_message("Last recovery", role="assistant")
+
+        manager.register_on_error(InvocationType.AI, lambda ctx, inp, err: first)
+        manager.register_on_error(InvocationType.AI, lambda ctx, inp, err: last)
+
+        result = await manager.execute_on_error(context, "input", Exception("err"))
+        assert result is last
+
+    @pytest.mark.asyncio
     async def test_execute_on_error_returns_message(self):
         """Test execute_on_error returns Message value."""
         manager = CallbackManager()

@@ -172,7 +172,8 @@ class OnErrorCallback(ABC):
             error: The exception that occurred
 
         Returns:
-            Optional recovery value or None to re-raise the error
+            A recovery Message, or None when this callback does not recover. A None result
+            does not clear a recovery Message returned by an earlier callback.
 
         Raises:
             Exception: If error handling fails or if the error should be re-raised
@@ -191,7 +192,7 @@ AfterInvokeCallbackType = Union[
 
 OnErrorCallbackType = Union[
     OnErrorCallback,
-    Callable[[CallbackContext, Any, Exception], Union[Any | None, Awaitable[Any | None]]],
+    Callable[[CallbackContext, Any, Exception], Union[Any, Awaitable[Any], None]],
 ]
 
 
@@ -558,7 +559,8 @@ class CallbackManager:
             error (Exception): The exception that occurred.
 
         Returns:
-            Message | None: Recovery value from callbacks, or None if not handled.
+            Message | None: The last valid recovery Message, or None if no callback recovered.
+            Callbacks returning None leave an earlier recovery Message unchanged.
         """
         recovery_value = None
 
@@ -572,9 +574,9 @@ class CallbackManager:
                     if inspect.isawaitable(result):
                         result = await result  # type: ignore
 
-                if result is None or isinstance(result, Message):
+                if isinstance(result, Message):
                     recovery_value = result
-                else:
+                elif result is not None:
                     logger.warning(
                         "Error callback %s returned non-Message value %r; ignoring",
                         callback.__class__.__name__,
