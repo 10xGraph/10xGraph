@@ -135,13 +135,13 @@ class BufferedPublisher(BasePublisher):
                         await worker
             if not self._queue and self._worker is None:
                 return
-        lost = len(self._queue)
-        self._queue.clear()
         worker, self._worker = self._worker, None
         if worker is not None and worker.get_loop() is asyncio.get_running_loop():
             worker.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await worker
+        lost = len(self._queue)
+        self._queue.clear()
         if lost:
             logger.warning(
                 "%s stopped with %d events still arriving; dropped", type(self).__name__, lost

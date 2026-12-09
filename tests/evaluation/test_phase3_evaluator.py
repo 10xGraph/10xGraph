@@ -360,7 +360,7 @@ class TestJUnitXMLReporter:
     """Tests for the JUnitXMLReporter class."""
 
     def test_control_characters_keep_the_xml_valid(self):
-        import xml.etree.ElementTree as ET
+        import xml.etree.ElementTree as ET  # noqa: PLC0415
 
         report = EvalReport.create(
             eval_set_id="s",
@@ -373,7 +373,7 @@ class TestJUnitXMLReporter:
             ],
         )
         xml = JUnitXMLReporter().to_xml(report)
-        ET.fromstring(xml.encode("utf-8"))
+        ET.fromstring(xml.encode("utf-8"))  # noqa: S314 - our own output
 
     def test_to_xml(self):
         """Test converting report to JUnit XML."""

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import sys
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -21,6 +22,7 @@ from tenxgraph.runtime.adapters.llm.anthropic_converter import AnthropicConverte
 from tenxgraph.runtime.adapters.llm.openai_responses_converter import OpenAIResponsesConverter
 from tenxgraph.runtime.publisher.events import Event, EventModel, EventType
 from tenxgraph.storage.checkpointer import InMemoryCheckpointer
+from tenxgraph.utils import Command
 from tenxgraph.utils.background_task_manager import BackgroundTaskManager
 from tenxgraph.utils.logging import JsonFormatter, SecretRedactionFilter
 
@@ -56,8 +58,6 @@ def test_json_formatter_uses_masked_exc_text():
     try:
         raise RuntimeError(f"bad key {secret}")
     except RuntimeError:
-        import sys
-
         record = logging.LogRecord("x", logging.ERROR, "f", 1, "boom", (), sys.exc_info())
     SecretRedactionFilter().filter(record)
     out = json.loads(JsonFormatter().format(record))
@@ -241,8 +241,6 @@ async def test_call_llm_keeps_a_callers_http_client_open():
 
 @pytest.mark.asyncio
 async def test_command_goto_missing_node_raises_graph_007():
-    from tenxgraph.utils import Command
-
     g = StateGraph()
     g.add_node("a", lambda s: Command(goto="nowhere"))
     g.set_entry_point("a")

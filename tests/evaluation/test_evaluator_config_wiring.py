@@ -1,4 +1,7 @@
-"""EvalConfig timeout, parallel and max_concurrency are honored; evaluate_file binds the collector."""
+"""EvalConfig timeout, parallel and max_concurrency are honored.
+
+evaluate_file binds the collector.
+"""
 
 import asyncio
 from unittest.mock import AsyncMock, MagicMock, patch
