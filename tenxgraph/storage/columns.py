@@ -687,23 +687,23 @@ def build_isolation_where(
     conditions: Sequence[tuple[ColumnSpec, Any]],
     params: list[Any],
     alias: str | None = None,
+    *,
+    null_safe: bool = False,
 ) -> str:
-    """Render ``conditions`` as ``"col" = $n AND ...`` (or ``"col" IS NULL`` for ``None``).
+    """Render ``conditions`` as ``"col" = $n AND ...``, appending each value to ``params``.
 
-    Appends each non-``None`` value to ``params``. Returns an empty string for no
-    conditions. ``alias`` must be a plain identifier chosen by the caller (never user
-    input); it is checked anyway.
+    When ``null_safe=True`` (for write conditions), renders ``IS NOT DISTINCT FROM $n`` so
+    ``None`` matches ``NULL`` rows. Returns an empty string for no conditions. ``alias`` must
+    be a plain identifier chosen by the caller (never user input); it is checked anyway.
     """
     if alias is not None and not re.match(r"^[a-z_][a-z0-9_]{0,62}$", alias):
         raise ValueError(f"Invalid table alias: {alias!r}")
     prefix = f"{alias}." if alias else ""
+    op = "IS NOT DISTINCT FROM" if null_safe else "="
     clauses = []
     for spec, value in conditions:
-        if value is None:
-            clauses.append(f"{prefix}{spec.quoted} IS NULL")
-        else:
-            params.append(value)
-            clauses.append(f"{prefix}{spec.quoted} = ${len(params)}")
+        params.append(value)
+        clauses.append(f"{prefix}{spec.quoted} {op} ${len(params)}")
     return " AND ".join(clauses)
 
 
