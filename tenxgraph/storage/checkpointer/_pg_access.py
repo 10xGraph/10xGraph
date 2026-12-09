@@ -137,7 +137,7 @@ class _PgAccessMixin(PgHostBase):
         if self._isolation_active(user_id, config, write=write):
             params.append(user_id)
             parts.append(f"user_id = ${len(params)}")
-        tenant_sql = build_isolation_where(isolation.conditions, params)
+        tenant_sql = build_isolation_where(isolation.conditions, params, null_safe=write)
         if tenant_sql:
             parts.append(tenant_sql)
         return " AND ".join(parts)
