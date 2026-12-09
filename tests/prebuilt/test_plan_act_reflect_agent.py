@@ -150,6 +150,12 @@ class TestMakeReflectRoute:
         state.execution_meta.internal_data[_ITERATIONS_KEY] = 2  # == max_iterations
         assert fn(state) == END
 
+    def test_last_allowed_cycle_routes_to_end(self):
+        fn = _make_reflect_route(max_iterations=2)
+        state = _state_with(_msg("still more"))
+        state.execution_meta.internal_data[_ITERATIONS_KEY] = 1  # this REFLECT is cycle 2
+        assert fn(state) == END
+
     def test_routes_to_end_beyond_max_iterations(self):
         fn = _make_reflect_route(max_iterations=2)
         state = _state_with(_msg("still more"))

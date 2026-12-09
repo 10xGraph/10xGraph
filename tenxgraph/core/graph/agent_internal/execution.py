@@ -245,7 +245,7 @@ def _record_llm_metrics(llm_event: Any, started: float | None, status: str) -> N
         logger.debug("LLM metric not recorded", exc_info=True)
 
 
-def _make_llm_end_hook(llm_event: Any, started: float | None = None) -> Any:
+def _make_llm_end_hook(llm_event: Any, started: float | None = None, config: Any = None) -> Any:
     """Build the converter callback that ends the LLM span from the converted message.
 
     Used for streaming and non-streaming calls alike, so tokens, response id and model come
@@ -261,7 +261,7 @@ def _make_llm_end_hook(llm_event: Any, started: float | None = None) -> Any:
             llm_event.event_type = EventType.ERROR  # type: ignore[assignment]
             llm_event.is_error = True
             data["error"] = type(error).__name__
-            data.update(error_details(error))
+            data.update(error_details(error, config))
         else:
             llm_event.event_type = EventType.END  # type: ignore[assignment]
         usages = getattr(final, "usages", None)
@@ -1073,7 +1073,7 @@ class AgentExecutionMixin:
             llm_event.event_type = EventType.ERROR  # type: ignore[assignment]
             llm_event.is_error = True
             llm_event.data["error"] = type(exc).__name__
-            llm_event.data.update(error_details(exc))
+            llm_event.data.update(error_details(exc, config))
             publish_event(llm_event)
             _record_llm_metrics(llm_event, llm_started, "error")
             raise
@@ -1105,7 +1105,7 @@ class AgentExecutionMixin:
         converter.empty_reply_error = _make_empty_reply_error(node_name, str(run.model))
         # The span ends when the reply is converted (``invoke()``) or the stream is read, with
         # the tokens, id and model the converter found.
-        converter.on_stream_end = _make_llm_end_hook(llm_event, llm_started)
+        converter.on_stream_end = _make_llm_end_hook(llm_event, llm_started, config)
         if is_stream:
             # A stream sends its request (Anthropic ``messages.stream()``) and reads its body
             # while the converter is iterated, so the span is current around each read too.

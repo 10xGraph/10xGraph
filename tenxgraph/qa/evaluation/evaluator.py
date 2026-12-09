@@ -164,8 +164,8 @@ class AgentEvaluator:
     async def evaluate(
         self,
         eval_set: EvalSet | str,
-        parallel: bool = False,
-        max_concurrency: int = 4,
+        parallel: bool | None = None,
+        max_concurrency: int | None = None,
         verbose: bool = False,
         output_dir: str | None = None,
     ) -> EvalReport:
@@ -173,8 +173,9 @@ class AgentEvaluator:
 
         Args:
             eval_set: EvalSet object or path to JSON file.
-            parallel: Whether to run cases in parallel.
-            max_concurrency: Maximum concurrent case evaluations.
+            parallel: Whether to run cases in parallel. ``None`` uses ``config.parallel``.
+            max_concurrency: Maximum concurrent case evaluations. ``None`` uses
+                ``config.max_concurrency``.
             verbose: Whether to log detailed progress.
             output_dir: Override the report output directory. If ``None``,
                 the value from ``ReporterConfig.output_dir`` is used.
@@ -186,6 +187,10 @@ class AgentEvaluator:
         """
         if isinstance(eval_set, str):
             eval_set = self._load_eval_set(eval_set)
+        if parallel is None:
+            parallel = self.config.parallel
+        if max_concurrency is None:
+            max_concurrency = self.config.max_concurrency
 
         if verbose:
             logger.info(
@@ -547,7 +552,10 @@ class AgentEvaluator:
                 graph._state_graph._container.bind_instance(CallbackManager, local_mgr)
 
             # Run all conversation turns and accumulate results
-            result = await self._run_conversation_turns(case, collector, graph, config, start_time)
+            result = await asyncio.wait_for(
+                self._run_conversation_turns(case, collector, graph, config, start_time),
+                timeout=self.config.timeout,
+            )
             if isinstance(result, EvalCaseResult):
                 return result  # turn raised an exception — failure already built
             execution, turn_results = result
@@ -581,9 +589,14 @@ class AgentEvaluator:
 
         except Exception as exc:
             logger.error("Case evaluation failed unexpectedly: %s", exc)
+            error = (
+                f"case timed out after {self.config.timeout}s"
+                if isinstance(exc, TimeoutError)
+                else str(exc)
+            )
             return EvalCaseResult.failure(
                 eval_id=case.eval_id,
-                error=str(exc),
+                error=error,
                 name=case.name,
                 duration_seconds=time.time() - start_time,
                 expected=case.expected_summary(),
@@ -668,9 +681,9 @@ class AgentEvaluator:
 
         collector = TrajectoryCollector(capture_all_events=True)
         _, callback_mgr = make_trajectory_callback(collector)
-        # Re-compile with the collector's callback_manager
-        if hasattr(graph, "compile"):
-            graph = graph.compile(callback_manager=callback_mgr)
+        # The loaded graph is already compiled: bind the collector's manager into its container,
+        # where each run looks the CallbackManager up.
+        graph._state_graph._container.bind_instance(CallbackManager, callback_mgr)
         evaluator = cls(graph, collector, config)
         return await evaluator.evaluate(eval_file)
 

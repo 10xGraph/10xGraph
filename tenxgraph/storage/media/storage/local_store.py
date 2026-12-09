@@ -121,31 +121,43 @@ class LocalFileMediaStore(BaseMediaStore):
                 yield chunk
 
     async def delete(self, storage_key: str) -> bool:
+        """Delete the blob and its sidecar, under the lock sidecar updates take.
+
+        Without it, a concurrent ``modify_metadata`` could write the sidecar back after the
+        delete removed it, leaving metadata with no blob.
+        """
         self._validate_key(storage_key)
+        async with self._meta_lock:
+            return await asyncio.to_thread(self._delete_sync, storage_key)
+
+    def _delete_sync(self, storage_key: str) -> bool:
         meta_path = self._meta_path(storage_key)
-        if not meta_path.exists():
+        if not self._base.is_dir():
             return False
+        with self._file_lock():
+            if not meta_path.exists():
+                return False
 
-        meta = json.loads(meta_path.read_text(encoding="utf-8"))
-        mime = meta["mime_type"]
-        file_path = self._key_to_path(storage_key, mime)
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            mime = meta["mime_type"]
+            file_path = self._key_to_path(storage_key, mime)
 
-        deleted = False
-        if file_path.exists():
-            file_path.unlink()
-            deleted = True
-        if meta_path.exists():
-            meta_path.unlink()
-            deleted = True
+            deleted = False
+            if file_path.exists():
+                file_path.unlink()
+                deleted = True
+            if meta_path.exists():
+                meta_path.unlink()
+                deleted = True
 
-        # Clean up empty shard directories
-        for parent in [file_path.parent, file_path.parent.parent]:
-            try:
-                parent.rmdir()  # only succeeds if empty
-            except OSError:
-                break
+            # Clean up empty shard directories
+            for parent in [file_path.parent, file_path.parent.parent]:
+                try:
+                    parent.rmdir()  # only succeeds if empty
+                except OSError:
+                    break
 
-        return deleted
+            return deleted
 
     async def exists(self, storage_key: str) -> bool:
         self._validate_key(storage_key)

@@ -307,7 +307,10 @@ class JsonFormatter(logging.Formatter):
             if value is not None:
                 payload[field] = value
 
-        if record.exc_info:
+        # ``exc_text`` is the masked traceback ``SecretRedactionFilter`` left; use it first.
+        if record.exc_text:
+            payload["exception"] = record.exc_text
+        elif record.exc_info:
             payload["exception"] = self.formatException(record.exc_info)
 
         # Anything the caller passed via `extra=`.

@@ -340,8 +340,8 @@ class UserSimulator:
                     },
                 )
 
-                # Check if we're done
-                if len(goals_achieved) >= len(scenario.goals):
+                # Check if we're done (a scenario without goals runs all its turns)
+                if scenario.goals and len(goals_achieved) >= len(scenario.goals):
                     (
                         criterion_scores,
                         criterion_details,

@@ -62,6 +62,8 @@ class _ResponseStreamState:
     current_fc_call_id: str = ""
     # One id for every delta message and the final message of this response.
     message_id: str | int = field(default_factory=generate_id)
+    # Metadata of the finished response, taken from ``response.completed``.
+    response_meta: dict[str, str] = field(default_factory=dict)
     usages: TokenUsages = field(
         default_factory=lambda: TokenUsages(
             prompt_tokens=0,
@@ -242,6 +244,7 @@ class OpenAIResponsesConverter(BaseConverter):
         metadata["provider"] = "openai"
         metadata["node_name"] = node_name
         metadata["thread_id"] = config.get("thread_id")
+        metadata.update(state.response_meta)
         final_blocks = self._build_final_blocks(state)
 
         yield Message(
@@ -286,7 +289,13 @@ class OpenAIResponsesConverter(BaseConverter):
         if event_type == "response.output_item.done":
             return self._handle_output_item_done(state, getattr(event, "item", None)), False
         if event_type == "response.completed":
-            state.usages = self._extract_token_usage(getattr(event, "response", None))
+            response = getattr(event, "response", None)
+            state.usages = self._extract_token_usage(response)
+            for key, attr in (("model", "model"), ("finish_reason", "status")):
+                if isinstance(value := getattr(response, attr, None), str):
+                    state.response_meta[key] = value
+            if resp_id := getattr(response, "id", None):
+                state.response_meta["response_id"] = str(resp_id)
             return [], True
         return [], False
 

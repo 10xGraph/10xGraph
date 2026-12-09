@@ -80,18 +80,11 @@ class TrajectoryMatchCriterion(SyncCriterion):
     ) -> float:
         if not expected:
             return 1.0 if not actual else 0.0
-        if len(actual) != len(expected):
-            min_len = min(len(actual), len(expected))
-            matches = sum(
-                1
-                for a, e in zip(actual[:min_len], expected[:min_len], strict=False)
-                if self._tools_match(a, e, check_args)
-            )
-            return matches / len(expected)
         matches = sum(
             1 for a, e in zip(actual, expected, strict=False) if self._tools_match(a, e, check_args)
         )
-        return matches / len(expected)
+        # Extra actual calls count against the score: EXACT means no extras.
+        return matches / max(len(actual), len(expected))
 
     def _in_order_match(
         self,
@@ -176,14 +169,9 @@ class NodeOrderMatchCriterion(SyncCriterion):
 
     @staticmethod
     def _exact_match(actual: list[str], expected: list[str]) -> float:
-        if len(actual) != len(expected):
-            min_len = min(len(actual), len(expected))
-            matches = sum(
-                1 for a, e in zip(actual[:min_len], expected[:min_len], strict=False) if a == e
-            )
-            return matches / len(expected)
         matches = sum(1 for a, e in zip(actual, expected, strict=False) if a == e)
-        return matches / len(expected)
+        # Extra visited nodes count against the score: EXACT means the same count.
+        return matches / max(len(actual), len(expected))
 
     @staticmethod
     def _in_order_match(actual: list[str], expected: list[str]) -> float:

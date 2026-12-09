@@ -263,8 +263,12 @@ class BackgroundTaskManager:
 
         try:
             if timeout:
+                # Shielded: on timeout the tasks keep running (a slow memory write is not
+                # lost); only the wait ends.
                 await asyncio.wait_for(
-                    asyncio.gather(*self._tasks, return_exceptions=return_exceptions),
+                    asyncio.shield(
+                        asyncio.gather(*self._tasks, return_exceptions=return_exceptions)
+                    ),
                     timeout=timeout,
                 )
             else:

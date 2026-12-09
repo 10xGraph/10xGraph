@@ -77,9 +77,8 @@ class TestTrajectoryExactMatch:
         actual = _make_result(["tool_a", "tool_b", "tool_c"])
         expected = _make_case(["tool_a", "tool_b"])
         result = criterion.evaluate_sync(actual, expected)
-        # len different: min_len=2, both match → 2/2 = 1? Actually: len(actual)=3 != len(expected)=2
-        # min_len=2, matches = 2, score = 2/2 = 1.0 (it only counts the first 2)
-        assert result.score == pytest.approx(1.0)
+        # 2 of 3 actual calls match: the extra call lowers the score
+        assert result.score == pytest.approx(2 / 3)
 
     def test_wrong_order(self):
         criterion = TrajectoryMatchCriterion(
