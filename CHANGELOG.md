@@ -121,6 +121,7 @@ more minor release would have kept those lists.
 - `StateGraph.compile()` raises `GraphError` (`GRAPH_004`) for a static edge with an empty target. Before, it passed compile.
 - The provider's raw response is stored as JSON-safe data on OpenAI, Anthropic and Gemini messages (`model_dump(mode="json")`), so saving or serializing a message with `raw` no longer fails on non-JSON values. Gemini messages now keep `raw` (it was `None`), without the HTTP envelope.
 - When Gemini returns no candidates (for example a blocked prompt), the empty message keeps `raw` and the token usage, so the input tokens that were billed are still counted.
+- Optional tenant columns with `None` values on write paths now render `IS NOT DISTINCT FROM` in `build_isolation_where()` instead of `= NULL`, fixing `PgCheckpointer.aclear_tool_results()` when an optional tenant column is `NULL` (#422).
 
 ## [1.1.0rc1] - 2026-11-30
 
