@@ -249,6 +249,23 @@ class TestWhereAndRls:
         with pytest.raises(ValueError, match="alias"):
             build_isolation_where([], [], "t; drop")
 
+    def test_build_where_renders_none_as_is_null_without_binding(self):
+        cols = parse_columns(
+            {
+                "org_id": {"type": "text", "required": False},
+                "project_id": "text",
+                "team": {"type": "text", "required": False},
+            }
+        )
+        params = ["x"]
+        sql = build_isolation_where(
+            write_conditions(cols.tenant, {"org_id": None, "project_id": "P", "team": None}),
+            params,
+        )
+
+        assert sql == '"org_id" IS NULL AND "project_id" = $2 AND "team" IS NULL'
+        assert params == ["x", "P"]
+
     def test_rls_settings(self):
         cols = parse_columns({"org_id": "text", "project_id": "integer"})
         values = {"org_id": "A", "project_id": 7}
