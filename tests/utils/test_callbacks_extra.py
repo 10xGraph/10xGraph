@@ -305,6 +305,27 @@ class TestCallbackManagerOnError:
         result = await manager.execute_on_error(context, "input", Exception("err"))
         assert isinstance(result, Message)
 
+    @pytest.mark.asyncio
+    async def test_execute_on_error_keeps_last_message_when_later_callback_returns_none(self):
+        manager = CallbackManager()
+        context = CallbackContext(invocation_type=InvocationType.AI, node_name="node")
+        first_recovery = Message.text_message("First recovery", role="assistant")
+        last_recovery = Message.text_message("Last recovery", role="assistant")
+        logged_errors = []
+
+        def log_error(ctx, inp, error):
+            logged_errors.append(error)
+
+        manager.register_on_error(InvocationType.AI, ConcreteErrorCallback(first_recovery))
+        manager.register_on_error(InvocationType.AI, ConcreteErrorCallback(last_recovery))
+        manager.register_on_error(InvocationType.AI, log_error)
+
+        error = ValueError("original error")
+        result = await manager.execute_on_error(context, "input", error)
+
+        assert logged_errors == [error]
+        assert result is last_recovery
+
 
 class TestCallbackManagerValidators:
     """Test CallbackManager.register_input_validator and execute_validators."""
