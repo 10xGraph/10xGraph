@@ -249,6 +249,25 @@ class TestWhereAndRls:
         with pytest.raises(ValueError, match="alias"):
             build_isolation_where([], [], "t; drop")
 
+    def test_build_where_null_safe_uses_is_not_distinct_from(self):
+        cols = parse_columns({"org_id": "text", "team": {"type": "text", "required": False}})
+        params = ["x"]
+        sql = build_isolation_where(
+            write_conditions(cols.tenant, {"org_id": "A"}), params, null_safe=True
+        )
+        assert sql == '"org_id" IS NOT DISTINCT FROM $2 AND "team" IS NOT DISTINCT FROM $3'
+        assert params == ["x", "A", None]
+        aliased = build_isolation_where(
+            write_conditions(cols.tenant[1:], {}), [], "t", null_safe=True
+        )
+        assert aliased == 't."team" IS NOT DISTINCT FROM $1'
+        read_params: list[object] = []
+        assert (
+            build_isolation_where(write_conditions(cols.tenant[1:], {}), read_params)
+            == '"team" = $1'
+        )
+        assert read_params == [None]
+
     def test_rls_settings(self):
         cols = parse_columns({"org_id": "text", "project_id": "integer"})
         values = {"org_id": "A", "project_id": 7}
