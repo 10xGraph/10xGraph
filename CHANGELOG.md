@@ -35,6 +35,13 @@ From `1.0.0` on, `10xgraph`, `10xgraph-api` and `10xgraph-client` are versioned 
 
 ---
 
+## [Unreleased]
+
+### Fixed
+
+- Error callbacks that return `None` no longer discard a recovery message. The last callback
+  to return a `Message` determines the recovery value.
+
 ## [1.1.0rc2] - 2026-12-08
 
 Core no longer keeps lists of model names. Model-specific values are now set by the
