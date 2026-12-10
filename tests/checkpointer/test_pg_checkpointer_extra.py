@@ -161,8 +161,8 @@ async def test_message_methods_cover_query_paths(cp):
 async def test_message_methods_reject_a_config_with_no_user(cp):
     """A missing user must fail closed, the same way state methods do.
 
-    ``_message_thread_id`` used to read only ``thread_id``, so these calls queried
-    every thread. ``aput_messages`` and ``aput_state`` already raise.
+    ``_message_thread_id`` used to read only ``thread_id``, so these calls ran
+    SQL with the user filter off. ``aput_messages`` and ``aput_state`` already raise.
     """
     conn = _mock_conn()
     _bind_conn(cp, conn)
