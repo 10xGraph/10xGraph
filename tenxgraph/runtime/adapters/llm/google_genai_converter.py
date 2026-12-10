@@ -466,6 +466,7 @@ class GoogleGenAIConverter(BaseConverter):
             Message: Converted message chunk from the stream.
         """
         accumulated_content = ""
+        media_blocks: list[AudioBlock | ImageBlock | VideoBlock] = []
         tool_calls = []
         tool_ids = set()
         accumulated_reasoning_content = ""
@@ -504,6 +505,11 @@ class GoogleGenAIConverter(BaseConverter):
                     )
 
                     if message:
+                        media_blocks.extend(
+                            block
+                            for block in message.content
+                            if isinstance(block, AudioBlock | ImageBlock | VideoBlock)
+                        )
                         yield message
             except Exception as e:
                 logger.error("Google GenAI stream error: %s", e)
@@ -545,7 +551,7 @@ class GoogleGenAIConverter(BaseConverter):
         message = Message(
             role="assistant",
             message_id=message_id,
-            content=blocks,
+            content=order_blocks([*blocks, *media_blocks]),
             delta=False,
             tools_calls=tool_calls if tool_calls else None,
             metadata=metadata,

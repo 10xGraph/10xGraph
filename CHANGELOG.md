@@ -39,6 +39,8 @@ From `1.0.0` on, `10xgraph`, `10xgraph-api` and `10xgraph-client` are versioned 
 
 ### Fixed
 
+- Preserve image and audio blocks in final OpenAI Chat stream messages, and image,
+  audio and video blocks in final Google GenAI stream messages.
 - Error callbacks that return `None` no longer discard a recovery message. The last callback
   to return a `Message` determines the recovery value.
 
