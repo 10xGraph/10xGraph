@@ -487,6 +487,17 @@ class ToolNode(
             logger.debug("Tool arguments: %s", log_safe(args))
         started = time.perf_counter()
 
+        # A resumed run can reach this node before the model has listed its tools.
+        # Discover unknown MCP names through the normal include/exclude and prefix rules.
+        # Do this before checking per-run remote tools, which must not shadow MCP tools.
+        if (
+            self._client
+            and name not in self.mcp_tools
+            and name not in self._funcs
+            and name not in self.remote_tool_names
+        ):
+            await self._get_mcp_tool(config=config)
+
         # Local and MCP executors publish the tool's events; only the remote and unknown
         # cases, which run nothing here, publish from this layer.
         if self._is_remote_call(name, config):
