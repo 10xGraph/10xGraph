@@ -288,6 +288,7 @@ class GraphEngine(GraphRunMixin):
         # The node's result from the moment it arrives until ``_advance`` moved past the node:
         # a cancel in that window must not save the run at the node that already finished.
         done: NodeResult | None = None
+        paused_after = False
         stopped = "Graph execution stopped by request"
         if streaming:
             yield note("invoking_graph")
@@ -413,9 +414,10 @@ class GraphEngine(GraphRunMixin):
                     messages[persisted_upto:],
                     last_save,
                 )
+                pause_chunk = None
                 if paused_after and streaming:
                     reason = "Graph execution interrupted after node execution"
-                    yield note("node_invoked", reason=reason, pause="after")
+                    pause_chunk = note("node_invoked", reason=reason, pause="after")
 
                 current_node, step, persisted_upto = await self._advance(
                     current_node,
@@ -428,6 +430,8 @@ class GraphEngine(GraphRunMixin):
                     last_save,
                 )
                 done = None
+                if pause_chunk is not None:
+                    yield pause_chunk
                 if streaming:
                     yield note("node_invoked", state=state)
                 if paused_after:
@@ -462,6 +466,10 @@ class GraphEngine(GraphRunMixin):
             # closed by its consumer (GeneratorExit at a yield): save the thread as
             # INTERRUPTED so the next run can use it, then let it go on. Nothing is yielded
             # here, so awaiting during aclose() is allowed.
+            # An interrupt-after pause was already saved before its notification.
+            # Closing the stream must not replace it with a cancelled/completed run.
+            if paused_after and done is None:
+                raise
             resume_at: str | None = None
             if current_node == END:
                 resume_at = END  # every node ran; only the completed save was left
