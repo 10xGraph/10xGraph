@@ -517,18 +517,59 @@ class AgentEvaluator:
         case: EvalCase,
         collector_override: TrajectoryCollector | None = None,
     ) -> EvalCaseResult:
-        """Evaluate a single test case.
+        """Evaluate a single test case under the configured per-case deadline.
 
-        Supports multi-turn conversations: iterates over every Invocation in
-        case.conversation, feeding the agent one user message per turn and
-        accumulating execution data across turns.
+        A case that runs past ``EvalConfig.timeout`` is cancelled and reported
+        as a failure result, so one stalled graph cannot hold up the rest of a
+        batch.
 
         Args:
             case: The evaluation case to run.
             collector_override: Optional per-case collector (used in parallel
                 mode to avoid cross-case data bleed).
+
+        Returns:
+            The case result, or a failure result whose ``error`` names the
+            deadline that was exceeded.
         """
         start_time = time.time()
+        timeout = self.config.timeout
+
+        try:
+            async with asyncio.timeout(timeout):
+                return await self._run_case_under_deadline(
+                    case,
+                    start_time,
+                    collector_override,
+                )
+        except TimeoutError:
+            logger.warning(
+                "Case %s timed out after %ss",
+                case.eval_id,
+                timeout,
+            )
+            return EvalCaseResult.failure(
+                eval_id=case.eval_id,
+                error=f"Evaluation timed out after {timeout}s",
+                name=case.name,
+                duration_seconds=time.time() - start_time,
+                expected=case.expected_summary(),
+            )
+
+    async def _run_case_under_deadline(
+        self,
+        case: EvalCase,
+        start_time: float,
+        collector_override: TrajectoryCollector | None = None,
+    ) -> EvalCaseResult:
+        """Run the conversation turns and the criteria for one case.
+
+        Split from ``_evaluate_case`` so the deadline covers the whole case
+        while the generic exception handler below stays clear of the
+        cancellation path.  Supports multi-turn conversations: iterates over
+        every Invocation in case.conversation, feeding the agent one user
+        message per turn and accumulating execution data across turns.
+        """
         collector = collector_override or self.collector
 
         try:
