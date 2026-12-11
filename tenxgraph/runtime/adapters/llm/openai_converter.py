@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import importlib.util
 import inspect
 import logging
@@ -71,9 +72,16 @@ class _StreamMediaAccumulator:
 
     def finish(self, converter: OpenAIConverter) -> list[AudioBlock | ImageBlock]:
         if self.audio_data:
+            try:
+                data = base64.b64encode(
+                    b"".join(base64.b64decode(chunk, validate=True) for chunk in self.audio_data)
+                ).decode("ascii")
+            except ValueError:
+                logger.warning("Invalid base64 in streamed audio; omitting final audio block")
+                return self.blocks
             audio = converter._extract_audio_block(
                 {
-                    "data": "".join(self.audio_data),
+                    "data": data,
                     "transcript": "".join(self.audio_transcript) or None,
                 }
             )

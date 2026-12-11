@@ -97,7 +97,11 @@ async def test_google_final_retains_streamed_media():
 
 
 @pytest.mark.asyncio
-async def test_openai_final_joins_audio_deltas():
+@pytest.mark.parametrize(
+    ("first_data", "second_data", "expected_data"),
+    [("YWJj", "ZGVm", "YWJjZGVm"), ("YQ==", "Yg==", "YWI=")],
+)
+async def test_openai_final_joins_audio_deltas(first_data, second_data, expected_data):
     chat = pytest.importorskip("openai.types.chat")
 
     def chunk(audio=None, images=None):
@@ -118,9 +122,9 @@ async def test_openai_final_joins_audio_deltas():
 
     chunks = [
         chunk({"id": "audio-test", "transcript": "hello "}),
-        chunk({"data": "YWJj"}),
+        chunk({"data": first_data}),
         chunk(images=[{"url": "https://example.test/image.png"}]),
-        chunk({"data": "ZGVm", "transcript": "world"}),
+        chunk({"data": second_data, "transcript": "world"}),
         chunk({"expires_at": 123456}),
     ]
     messages = [
@@ -130,7 +134,7 @@ async def test_openai_final_joins_audio_deltas():
     assert final.delta is False
     assert [block.type for block in final.content] == ["audio", "image"]
     audio = final.content[0]
-    assert audio.media.data_base64 == "YWJjZGVm"
+    assert audio.media.data_base64 == expected_data
     assert audio.transcript == "hello world"
     assert [block.type for m in messages[:-1] for block in m.content] == [
         "audio", "image", "audio"
