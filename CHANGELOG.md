@@ -39,6 +39,8 @@ From `1.0.0` on, `10xgraph`, `10xgraph-api` and `10xgraph-client` are versioned 
 
 ### Fixed
 
+- Evaluation now honors `EvalConfig.parallel` and `EvalConfig.max_concurrency` unless
+  explicitly overridden. Configurations with `parallel=True` now run cases concurrently.
 - Error callbacks that return `None` no longer discard a recovery message. The last callback
   to return a `Message` determines the recovery value.
 
