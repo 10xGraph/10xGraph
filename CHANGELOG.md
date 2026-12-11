@@ -43,6 +43,9 @@ From `1.0.0` on, `10xgraph`, `10xgraph-api` and `10xgraph-client` are versioned 
   explicitly overridden. Configurations with `parallel=True` now run cases concurrently.
 - Error callbacks that return `None` no longer discard a recovery message. The last callback
   to return a `Message` determines the recovery value.
+- `PgCheckpointer` message reads, lists, deletes, and metadata updates now require a
+  `user_id`, the same way state writes do. A config with only `thread_id` used to run the
+  query with user isolation off.
 - Timestamped evaluation reports use an eight-character run suffix to avoid overwriting
   reports created in the same second.
 

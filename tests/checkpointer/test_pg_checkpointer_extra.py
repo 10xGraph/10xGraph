@@ -142,17 +142,72 @@ async def test_message_methods_cover_query_paths(cp):
     cp._pg_pool = MagicMock()
     cp._pg_pool.acquire.return_value = _AcquireCtx(conn)
 
-    out = await cp.aget_message({"thread_id": "t1"}, "m1")
+    out = await cp.aget_message({"thread_id": "t1", "user_id": "u1"}, "m1")
     assert out.message_id == "m1"
 
-    rows = await cp.alist_messages({"thread_id": "t1"}, search="hello", offset=1, limit=2)
+    rows = await cp.alist_messages(
+        {"thread_id": "t1", "user_id": "u1"}, search="hello", offset=1, limit=2
+    )
     assert rows == []
 
-    await cp.adelete_message({"thread_id": "t1"}, "m1")
+    await cp.adelete_message({"thread_id": "t1", "user_id": "u1"}, "m1")
     # Message ids are per thread, so a thread_id is required.
     with pytest.raises(ValueError):
         await cp.adelete_message({}, "m1")
     assert conn.execute.await_count >= 1
+
+
+@pytest.mark.asyncio
+async def test_message_methods_reject_a_config_with_no_user(cp):
+    """A missing user must fail closed, the same way state methods do.
+
+    ``_message_thread_id`` used to read only ``thread_id``, so these calls ran
+    SQL with the user filter off. ``aput_messages`` and ``aput_state`` already raise.
+    """
+    conn = _mock_conn()
+    _bind_conn(cp, conn)
+    missing = {"thread_id": "t1"}
+
+    for call in (
+        cp.aget_message(missing, "m1"),
+        cp.alist_messages(missing),
+        cp.adelete_message(missing, "m1"),
+        cp.aupdate_message_metadata(missing, "m1", {"k": 1}),
+        cp.aput_state(missing, AgentState()),
+    ):
+        with pytest.raises(ValueError, match="user_id must be provided in config"):
+            await call
+
+    conn.fetchrow.assert_not_awaited()
+    conn.fetch.assert_not_awaited()
+    conn.execute.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_list_messages_filters_by_user_and_tenant(monkeypatch):
+    monkeypatch.setattr("tenxgraph.storage.checkpointer.pg_checkpointer.HAS_ASYNCPG", True)
+    monkeypatch.setattr("tenxgraph.storage.checkpointer.pg_checkpointer.HAS_REDIS", True)
+    cp = PgCheckpointer(
+        postgres_dsn="postgres://x",
+        redis=MagicMock(),
+        tenant_columns={"org_id": "text"},
+    )
+    conn = _mock_conn()
+    conn.fetch = AsyncMock(return_value=[])
+    _bind_conn(cp, conn)
+    config = {
+        "thread_id": "t1",
+        "user_id": "u1",
+        "user": {"user_id": "u1", "tenant": {"org_id": "acme"}, "reach": "own"},
+    }
+
+    await cp.alist_messages(config)
+
+    sql = conn.fetch.await_args.args[0]
+    params = conn.fetch.await_args.args[1:]
+    assert "user_id = $2" in sql
+    assert '"org_id" = $3' in sql
+    assert params == ("t1", "u1", "acme")
 
 
 @pytest.mark.asyncio
@@ -219,7 +274,7 @@ async def test_aget_message_not_found_raises(cp):
     cp._pg_pool.acquire.return_value = _AcquireCtx(conn)
 
     with pytest.raises(ValueError):
-        await cp.aget_message({"thread_id": "t1"}, "missing")
+        await cp.aget_message({"thread_id": "t1", "user_id": "u1"}, "missing")
 
 
 def test_import_error_asyncpg(monkeypatch):
