@@ -267,11 +267,10 @@ class LiveAgent(AgentSkillsMixin, AgentMemoryMixin, BaseAgent):
         connected = False  # nothing is saved for a session that never reached the provider
         session_open = False  # run.started published, no run-end event yet
         state = state if state is not None else AgentState()
+        callback_manager = callback_manager if callback_manager is not None else CallbackManager()
         turn_index = 0  # 1-based count of turns started; doubles as on_graph_end total_steps
         completed = False  # the loop ended normally: on_graph_end fires after the final save
         try:
-            if callback_manager is None:
-                callback_manager = CallbackManager()
             self._input_transcript_buf = ""
             self._output_transcript_buf = ""
             rt = self._session_realtime_config(config)
