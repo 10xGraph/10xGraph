@@ -51,7 +51,7 @@ From `1.0.0` on, `10xgraph`, `10xgraph-api` and `10xgraph-client` are versioned 
 - `PgVectorStore` metadata filters with a NUL character or a lone surrogate raise `FilterError` instead of a database error.
 - LiveAgent: tool results from `ToolResult` are unwrapped for the model, `all_tools` gets the run config, a failed reconnect clears the active client, and `on_graph_end` runs after the final save.
 - `PlanActReflectAgent` runs exactly `max_iterations` cycles (it ran one more). A second `compile()` of `SwarmAgent` no longer adds an extra TOOL node.
-- Evaluation: `EvalConfig.timeout` takes effect; `evaluate_file` attaches the trajectory collector; a `UserSimulator` scenario without goals runs all its turns; JUnit output stays valid XML with control characters.
+- Evaluation: `EvalConfig.timeout` takes effect per case (default 300 s, so a longer case now fails as timed out); `evaluate_file` attaches the trajectory collector; a `UserSimulator` scenario without goals runs all its turns; JUnit output stays valid XML with control characters.
 - `tenxgraph.utils.shutdown`: a delayed signal with the default handler is re-raised instead of failing, `winerror` is read safely on Linux, and unregistering signal handlers works on the event loop.
 - EXACT trajectory matching now penalizes unexpected tool calls and node visits, using
   the longer sequence length as the denominator. Existing evaluation suites may receive

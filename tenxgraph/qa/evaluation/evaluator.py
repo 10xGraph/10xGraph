@@ -597,10 +597,7 @@ class AgentEvaluator:
                 graph._state_graph._container.bind_instance(CallbackManager, local_mgr)
 
             # Run all conversation turns and accumulate results
-            result = await asyncio.wait_for(
-                self._run_conversation_turns(case, collector, graph, config, start_time),
-                timeout=self.config.timeout,
-            )
+            result = await self._run_conversation_turns(case, collector, graph, config, start_time)
             if isinstance(result, EvalCaseResult):
                 return result  # turn raised an exception — failure already built
             execution, turn_results = result
@@ -634,14 +631,9 @@ class AgentEvaluator:
 
         except Exception as exc:
             logger.error("Case evaluation failed unexpectedly: %s", exc)
-            error = (
-                f"case timed out after {self.config.timeout}s"
-                if isinstance(exc, TimeoutError)
-                else str(exc)
-            )
             return EvalCaseResult.failure(
                 eval_id=case.eval_id,
-                error=error,
+                error=str(exc),
                 name=case.name,
                 duration_seconds=time.time() - start_time,
                 expected=case.expected_summary(),
