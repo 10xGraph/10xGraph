@@ -444,6 +444,17 @@ class TestPreloadList:
         assert "directory" in caplog.text
         assert "binary" in caplog.text
 
+    def test_binary_file_with_nul_beyond_8kib_skipped(self, tmp_path: Path, caplog):
+        mixin, _, fashion = self._setup(tmp_path)
+        (fashion / "late_nul.bin").write_bytes(b"a" * 9_000 + b"\x00" + b"binary")
+        with caplog.at_level("WARNING"):
+            out = self._build(mixin, ["fashion/late_nul.bin", "fashion/references/colors.md"])
+        assert len(out) == 1
+        assert 'path="references/colors.md"' in out[0]
+        assert all("\x00" not in msg for msg in out)
+        assert "late_nul.bin" in caplog.text
+        assert "binary" in caplog.text
+
     def test_duplicates_dropped_keeping_first(self, tmp_path: Path):
         mixin, _, _ = self._setup(tmp_path)
         out = self._build(mixin, ["fashion", "bridal", "fashion"])
