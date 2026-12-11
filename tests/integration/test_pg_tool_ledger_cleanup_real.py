@@ -132,3 +132,16 @@ async def test_clear_works_under_rls_and_prune_warns(make_cp, rls_dsn, caplog):
     assert any("BYPASSRLS" in r.getMessage() for r in caplog.records)
 
     assert await cp.aclear_tool_results(a, ["m"]) == 2
+
+
+async def test_clear_deletes_row_when_optional_tenant_column_is_null(make_cp, admin_pool, schema):
+    cp = await make_cp(tenant_columns={"org": {"type": "text", "required": False}})
+    cfg = {"thread_id": _tid(), "user_id": "alice"}
+    await cp.aput_tool_result(cfg, "m:c1", {"v": 1})
+
+    assert await cp.aclear_tool_results(cfg) == 1
+    left = await admin_pool.fetchval(
+        f'SELECT count(*) FROM "{schema}"."tool_executions" WHERE thread_id = $1',
+        cfg["thread_id"],
+    )
+    assert left == 0

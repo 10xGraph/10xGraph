@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 from typing import TYPE_CHECKING
+from uuid import uuid4
 
 from pydantic import BaseModel, Field
 
@@ -114,7 +115,7 @@ class ReporterManager:
             result.errors.append(("directory", str(exc)))
             # Fall through — console can still work.
 
-        # Build the filename stem: {eval_set_id}_{timestamp} or just {eval_set_id}
+        # Build one unique filename stem for all reporters in this run.
         stem = self._build_stem(report)
 
         # 1. Console
@@ -242,7 +243,7 @@ class ReporterManager:
 
         if self.config.timestamp_files:
             ts = format_timestamp(report.timestamp, fmt="%Y%m%d_%H%M%S")
-            return f"{safe_id}_{ts}"
+            return f"{safe_id}_{ts}_{uuid4().hex[:8]}"
         return safe_id
 
     def _log_summary(self, output: ReporterOutput) -> None:

@@ -117,7 +117,7 @@ async def test_pg_issues_a_single_scoped_update(pg):
 @pytest.mark.asyncio
 async def test_pg_returns_none_when_no_row(pg):
     pg._run_query, _ = _run_with(None)
-    assert await pg.aupdate_message_metadata({"thread_id": "t1"}, "m1", {"a": 1}) is None
+    assert await pg.aupdate_message_metadata(OWNER, "m1", {"a": 1}) is None
 
 
 @pytest.mark.asyncio
