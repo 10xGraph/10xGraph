@@ -44,9 +44,6 @@ _IGNORED_SUFFIXES = (".pyc", ".pyo")
 
 DEFAULT_MAX_LISTED_FILES = 200
 
-# Bytes inspected when deciding whether a file is binary.
-_BINARY_SNIFF_BYTES = 8192
-
 # A top-level ``key: value`` line whose plain value may need quoting.
 _PLAIN_SCALAR_LINE_RE = re.compile(r"^([A-Za-z0-9_-]+):[ \t]+(.+?)[ \t]*$")
 _YAML_VALUE_INDICATORS = ("'", '"', "|", ">", "[", "{", "&", "*", "!", "#")
@@ -422,7 +419,7 @@ def read_skill_file(
     except OSError as exc:
         raise SkillResourceError(f"Could not read '{normalised}': {exc}") from exc
 
-    if b"\x00" in data[:_BINARY_SNIFF_BYTES]:
+    if b"\x00" in data:
         if text_only:
             raise SkillResourceError(f"'{normalised}' is a binary file")
         return (
