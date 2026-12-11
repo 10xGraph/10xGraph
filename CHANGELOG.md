@@ -39,6 +39,9 @@ From `1.0.0` on, `10xgraph`, `10xgraph-api` and `10xgraph-client` are versioned 
 
 ### Fixed
 
+- EXACT trajectory matching now penalizes unexpected tool calls and node visits, using
+  the longer sequence length as the denominator. Existing evaluation suites may receive
+  lower scores: two matching steps followed by one extra step now score 2/3 instead of 1.0.
 - Evaluation now honors `EvalConfig.parallel` and `EvalConfig.max_concurrency` unless
   explicitly overridden. Configurations with `parallel=True` now run cases concurrently.
 - Error callbacks that return `None` no longer discard a recovery message. The last callback
