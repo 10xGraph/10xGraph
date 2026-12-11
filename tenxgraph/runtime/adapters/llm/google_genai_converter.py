@@ -257,7 +257,11 @@ class GoogleGenAIConverter(BaseConverter):
             inline_data = part.inline_data
             mime_type = inline_data.mime_type or ""
 
-            self._add_media_block_by_type(blocks, mime_type, inline_data.data, kind="data")
+            data = inline_data.data
+            if isinstance(data, bytes):
+                # The SDK returns raw bytes; MediaRef.data_base64 holds a base64 string.
+                data = base64.b64encode(data).decode()
+            self._add_media_block_by_type(blocks, mime_type, data, kind="data")
 
     def _process_file_media_part(self, part: Any, blocks: list) -> None:
         """Process file media (images, audio, video) part."""

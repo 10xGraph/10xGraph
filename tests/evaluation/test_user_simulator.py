@@ -15,6 +15,7 @@ from tenxgraph.qa.evaluation.config.eval_config import UserSimulatorConfig
 from tenxgraph.qa.evaluation.criteria.base import BaseCriterion, CriterionResult
 from tenxgraph.core.graph.compiled_graph import CompiledGraph
 from tenxgraph.core.state import Message
+from tenxgraph.qa.evaluation.token_usage import TokenUsage
 
 class MockCriterion(BaseCriterion):
     """Mock criterion for evaluation."""
@@ -431,3 +432,18 @@ async def test_scenario_config_reaches_graph_and_explicit_config_wins():
     assert seen[0]["tag"] == "explicit"
     assert seen[0]["thread_id"] == "t9"
     assert scenario.config["tag"] == "scenario"
+
+
+@pytest.mark.asyncio
+async def test_scenario_without_goals_runs_all_its_turns():
+    scenario = ConversationScenario(
+        scenario_id="nogoals", starting_prompt="hi", goals=[], max_turns=3
+    )
+    sim = UserSimulator()
+
+    async def next_message(**kwargs):
+        return "more", TokenUsage()
+
+    sim._generate_response = next_message
+    result = await sim.run(_config_capture_graph([]), scenario)
+    assert result.turns == 3

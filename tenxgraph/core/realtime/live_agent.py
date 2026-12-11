@@ -267,13 +267,14 @@ class LiveAgent(AgentSkillsMixin, AgentMemoryMixin, BaseAgent):
         connected = False  # nothing is saved for a session that never reached the provider
         session_open = False  # run.started published, no run-end event yet
         state = state if state is not None else AgentState()
+        callback_manager = callback_manager if callback_manager is not None else CallbackManager()
+        turn_index = 0  # 1-based count of turns started; doubles as on_graph_end total_steps
+        completed = False  # the loop ended normally: on_graph_end fires after the final save
         try:
-            if callback_manager is None:
-                callback_manager = CallbackManager()
             self._input_transcript_buf = ""
             self._output_transcript_buf = ""
             rt = self._session_realtime_config(config)
-            rt = await self._resolve_session_tools(rt)
+            rt = await self._resolve_session_tools(rt, config)
             self._session_tool_names = _advertised_tool_names(rt.tools)
             rt = await self._resolve_session_system_instruction(rt, state, config)
 
@@ -303,7 +304,6 @@ class LiveAgent(AgentSkillsMixin, AgentMemoryMixin, BaseAgent):
             stop_event = asyncio.Event()
             pump_task = asyncio.create_task(self._pump(input_queue, stop_event))
             attempts = 0  # consecutive error-driven reconnect attempts (reset on healthy receive)
-            turn_index = 0  # 1-based count of turns started; doubles as on_graph_end total_steps
             turn_active = False  # a turn is open (content seen, no turn_complete/interrupt yet)
             while True:
                 reconnect = False
@@ -362,8 +362,7 @@ class LiveAgent(AgentSkillsMixin, AgentMemoryMixin, BaseAgent):
             # Balance a turn cut off by session end (no turn_complete arrived), then close out.
             if turn_active:
                 state = await self._fire_turn_end(callback_manager, config, state, turn_index)
-            session_open = False
-            await self._fire_graph_end(callback_manager, config, state, turn_index)
+            completed = True
             logger.info("realtime session closed (turns=%d)", turn_index)
         except BaseException as exc:
             # The session's run.started needs a run-end event (it ends its trace span).
@@ -383,7 +382,13 @@ class LiveAgent(AgentSkillsMixin, AgentMemoryMixin, BaseAgent):
                 finally:
                     # Text still buffered (a turn cut off by a disconnect) and the final state.
                     if connected:
-                        await self._final_save(config, state, checkpointer)
+                        try:
+                            await self._final_save(config, state, checkpointer)
+                        finally:
+                            if completed:
+                                await self._fire_graph_end(
+                                    callback_manager, config, state, turn_index
+                                )
             finally:
                 try:
                     if pump_task is not None:
@@ -444,7 +449,9 @@ class LiveAgent(AgentSkillsMixin, AgentMemoryMixin, BaseAgent):
             base[key] = value
         return RealtimeConfig.model_validate(base)
 
-    async def _resolve_session_tools(self, rt: RealtimeConfig) -> RealtimeConfig:
+    async def _resolve_session_tools(
+        self, rt: RealtimeConfig, config: dict[str, Any]
+    ) -> RealtimeConfig:
         """Advertise the agent's ToolNode tools to the provider so the model can call them.
 
         No-op when tools were set explicitly on the config (the caller wins) or when there
@@ -458,7 +465,7 @@ class LiveAgent(AgentSkillsMixin, AgentMemoryMixin, BaseAgent):
         if tool_node is None:
             return rt
         tags = set(rt.tools_tags) if rt.tools_tags else None
-        schemas = await tool_node.all_tools(tags=tags)
+        schemas = await tool_node.all_tools(tags=tags, config=config)
         if not schemas:
             return rt
         return rt.model_copy(update={"tools": schemas})
@@ -821,6 +828,8 @@ class LiveAgent(AgentSkillsMixin, AgentMemoryMixin, BaseAgent):
 
     @staticmethod
     def _failed(invoked: Any) -> bool:
+        if isinstance(invoked, dict):
+            invoked = invoked.get("messages")
         return isinstance(invoked, Message) and tool_message_failed(invoked)
 
     def _node_name_or_default(self) -> str:
@@ -828,6 +837,8 @@ class LiveAgent(AgentSkillsMixin, AgentMemoryMixin, BaseAgent):
 
     @staticmethod
     def _extract_tool_result(invoked: Any) -> dict[str, Any]:
+        if isinstance(invoked, dict) and isinstance(invoked.get("messages"), Message):
+            invoked = invoked["messages"]  # a ToolResult comes back as {"state", "messages"}
         if isinstance(invoked, Message):
             for block in invoked.content:
                 if getattr(block, "type", None) == "tool_result":
@@ -1065,6 +1076,8 @@ class LiveAgent(AgentSkillsMixin, AgentMemoryMixin, BaseAgent):
                     logger.warning("realtime reconnect failed: %s", type(exc).__name__)
                 with contextlib.suppress(Exception):
                     await client.close()
+                # The old client is closed too: sends must skip it, not hit a dead socket.
+                self._active_client = None
                 raise
             self._active_client = client
             logger.debug("realtime reconnected (resume handle=%s)", self._resume_handle is not None)

@@ -7,6 +7,7 @@ Exports evaluation reports to JSON files with optional formatting.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -15,6 +16,10 @@ from tenxgraph.qa.evaluation.reporters.base import BaseReporter
 
 if TYPE_CHECKING:
     from tenxgraph.qa.evaluation.eval_result import EvalReport
+
+
+# Characters XML 1.0 cannot hold (control characters, lone surrogates); a parser rejects them.
+_XML_ILLEGAL = re.compile("[^\x09\x0a\x0d\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")
 
 
 class JSONReporter(BaseReporter):
@@ -344,7 +349,8 @@ class JUnitXMLReporter(BaseReporter):
             system_out.text = "\n\n".join(out_parts) if out_parts else "No execution data"
 
         # Convert to string
-        return ET.tostring(testsuite, encoding="unicode", xml_declaration=True)
+        xml = ET.tostring(testsuite, encoding="unicode", xml_declaration=True)
+        return _XML_ILLEGAL.sub("\ufffd", xml)
 
     def save(self, report: EvalReport, path: str) -> None:
         """Save report to JUnit XML file.

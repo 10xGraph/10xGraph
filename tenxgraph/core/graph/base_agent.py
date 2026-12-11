@@ -6,6 +6,7 @@ Agent and TestAgent seamlessly for testability.
 """
 
 import logging
+import warnings
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, Any
 
@@ -67,7 +68,27 @@ class BaseAgent(ABC):
             tool_node: ToolNode instance, or a string naming an existing graph node
                 whose ``func`` is a ToolNode.  Pass ``None`` for no tools.
             **kwargs: Additional LLM or agent configuration parameters
+
+        ``provider``, ``extra_messages``, ``client``, ``base_url``, ``trim_context`` and
+        ``tools_tags`` are accepted but ignored here (``Agent`` handles its own). Passing
+        them to ``BaseAgent`` is deprecated and they will be removed in 2.0.
         """
+        ignored = {
+            "provider": provider is not None,
+            "extra_messages": extra_messages is not None,
+            "client": client is not None,
+            "base_url": base_url is not None,
+            "trim_context": trim_context is not False,
+            "tools_tags": tools_tags is not None,
+        }
+        for name, passed in ignored.items():
+            if passed:
+                warnings.warn(
+                    f"BaseAgent.__init__ ignores `{name}`; passing it is deprecated and "
+                    "it will be removed in 2.0.",
+                    DeprecationWarning,
+                    stacklevel=3,
+                )
         self.model = model
         self.system_prompt = system_prompt or []
         self.tool_node = tool_node

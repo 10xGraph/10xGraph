@@ -92,10 +92,22 @@ class GoAwayEvent(BaseModel):
 
 
 class AgentChangedEvent(BaseModel):
-    """The active agent/author changed (future multi-agent persona swap)."""
+    """Deprecated: the server never emits this event; removed in 2.0.
+
+    It stays in the ``RealtimeEvent`` union and wire format because the TypeScript client and
+    playground still read ``agent_changed``. Constructing it from Python warns.
+    """
 
     type: Literal["agent_changed"] = "agent_changed"
     author: str
+
+    def __init__(self, **data: Any) -> None:
+        warnings.warn(
+            "AgentChangedEvent is never emitted and will be removed in 2.0.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        super().__init__(**data)
 
 
 class ErrorEvent(BaseModel):

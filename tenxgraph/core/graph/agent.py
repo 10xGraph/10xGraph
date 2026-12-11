@@ -324,7 +324,6 @@ class Agent(
             model=default.model,
             system_prompt=system_prompt or [],
             tool_node=tool_node,
-            base_url=default.base_url,
             **default.llm_kwargs,
         )
 

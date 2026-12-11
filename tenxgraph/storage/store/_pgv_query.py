@@ -19,6 +19,7 @@ from tenxgraph.storage.sql_filter import (
     compile_filters,
     validate_filters,
 )
+from tenxgraph.utils.validators import has_unstorable_text
 
 from ._pgv_host import PgvHostBase
 from ._pgv_support import (
@@ -136,6 +137,11 @@ class _PgvQueryMixin(PgvHostBase):
                 )
             if isinstance(value, float) and not math.isfinite(value):
                 raise FilterError("Unsupported filter on a metadata key: value must be finite")
+            if has_unstorable_text([key, value]):
+                # jsonb refuses \u0000 and lone surrogates: fail here, not as a database error
+                raise FilterError(
+                    "Unsupported filter on a metadata key: NUL or invalid text in the key or value"
+                )
             metadata_filters.append((key, value))
         conditions = validate_filters(column_filters, schema)
         if len(conditions) + len(metadata_filters) > MAX_CONDITIONS:
