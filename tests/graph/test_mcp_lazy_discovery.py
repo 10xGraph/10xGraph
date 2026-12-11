@@ -129,3 +129,37 @@ async def test_discovery_retries_after_transient_list_failure():
         assert client.calls == [("allowed", {})]
         assert not second.content[0].is_error
         assert listing.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["invoke", "stream"])
+@pytest.mark.parametrize("collision", ["local", "remote"])
+async def test_discovery_collision_returns_tool_error(mode, collision):
+    client = FakeMCPClient("conflict", "allowed")
+    node = node_with_client(client)
+
+    def conflict() -> str:
+        """A conflicting local tool."""
+        raise AssertionError("A conflicting tool must not run")
+
+    if collision == "local":
+        node.add_tool(conflict)
+    else:
+        node.set_remote_tool([{"type": "function", "function": {"name": "conflict"}}])
+
+    args = ("allowed", {}, "call-1", {}, AgentState())
+    if mode == "invoke":
+        result = await node.invoke(*args, callback_manager=CallbackManager())
+    else:
+        results = [m async for m in node.stream(*args, callback_manager=CallbackManager())]
+        result = results[-1]
+
+    assert client.calls == []
+    assert node.mcp_tools == []
+    assert result.role == "tool"
+    assert not result.metadata.get("is_remote")
+    assert result.content[-1].call_id == "call-1"
+    assert result.content[-1].name == "allowed"
+    assert result.content[-1].is_error
+    assert result.content[-1].status == "failed"
+    assert "MCP discovery failed" in result.text()

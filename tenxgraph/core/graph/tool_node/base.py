@@ -40,7 +40,7 @@ from tenxgraph.utils.log_safety import log_safe
 from tenxgraph.utils.validators import clean_unstorable
 
 from . import deps
-from ._helpers import publish_tool_end, tool_start_event
+from ._helpers import generic_tool_failure, publish_tool_end, tool_start_event
 from .local_exec import LocalExecMixin, check_credential_annotation
 from .mcp_auth import MCPAuth, install_mcp_auth
 from .mcp_exec import DEFAULT_MCP_CONNECT_TIMEOUT, MCPMixin
@@ -496,7 +496,34 @@ class ToolNode(
             and name not in self._funcs
             and name not in self.remote_tool_names
         ):
-            await self._get_mcp_tool(config=config)
+            try:
+                await self._get_mcp_tool(config=config)
+            except ValueError as exc:
+                error_msg = "MCP discovery failed: " + generic_tool_failure(
+                    name, tool_call_id, exc, log=logger
+                )
+                event = tool_start_event(config, name, args, tool_call_id, is_mcp=True)
+                publish_event(event)
+                result = Message.tool_message(
+                    content=[
+                        ErrorBlock(message=error_msg),
+                        ToolResultBlock(
+                            call_id=tool_call_id,
+                            name=name,
+                            output=error_msg,
+                            is_error=True,
+                            status="failed",
+                        ),
+                    ],
+                )
+                publish_tool_end(
+                    event,
+                    "MCP discovery failed",
+                    message=result,
+                    error=error_msg,
+                    event_type=EventType.ERROR,
+                )
+                return result
 
         # Local and MCP executors publish the tool's events; only the remote and unknown
         # cases, which run nothing here, publish from this layer.
