@@ -10,6 +10,7 @@ import pydantic
 import pytest
 
 from tenxgraph.core.graph import CompiledGraph, ToolNode
+from tenxgraph.core.graph.agent import Agent
 from tenxgraph.core.graph.base_agent import BaseAgent
 from tenxgraph.core.state import AgentState, Message
 from tenxgraph.utils import END
@@ -492,18 +493,16 @@ class TestRepairNodeSelection:
 
     def test_repair_system_prompt_uses_agent_node(self):
         """With repair_system_prompt, REPAIR should be an Agent instance."""
-        with patch("tenxgraph.prebuilt.agent.structured_output.Agent", FakeManagedAgent):
-            agent = StructuredOutputAgent(
-                model="fake-model",
-                output_schema=MovieReview,
-                repair_system_prompt=[{"role": "system", "content": "Fix the JSON."}],
-                provider="openai",
-            )
-            # Call _configure_graph inside the patch so _build_repair_agent uses the fake
-            agent._configure_graph()
+        agent = StructuredOutputAgent(
+            model="gpt-5-mini",
+            output_schema=MovieReview,
+            repair_system_prompt=[{"role": "system", "content": "Fix the JSON."}],
+            provider="openai",
+        )
+        agent._configure_graph()
 
         repair_node = agent._graph.nodes["REPAIR"]
-        assert isinstance(repair_node.func, FakeManagedAgent)
+        assert isinstance(repair_node.func, Agent)
 
 
 # ===========================================================================
@@ -540,6 +539,38 @@ class TestTypedDictSchema:
 
 class TestStructuredOutputAgentIntegration:
     """Simulates the graph execution path without a real LLM."""
+
+    @pytest.mark.asyncio
+    async def test_invalid_output_exhausts_the_dedicated_repair_budget(self):
+        calls = []
+
+        class InvalidResponse:
+            async def invoke(self):
+                return _msg("invalid JSON")
+
+        async def invalid_response(agent, state, config, *, request_blocks=None):
+            calls.append(bool(agent.system_prompt))
+            return InvalidResponse()
+
+        agent = StructuredOutputAgent(
+            model="gpt-5-mini",
+            output_schema=MovieReview,
+            repair_system_prompt=[{"role": "system", "content": "Fix the JSON."}],
+            max_attempts=2,
+            provider="openai",
+        )
+        app = agent.compile()
+
+        try:
+            with patch.object(Agent, "execute", invalid_response):
+                await app.ainvoke(
+                    {"messages": [Message.text_message("Review a movie.")]},
+                    config={"thread_id": "invalid-output", "recursion_limit": 8},
+                )
+        finally:
+            await app.aclose()
+
+        assert calls == [False, True, False, True, False]
 
     @pytest.mark.asyncio
     async def test_repair_increments_counter_each_call(self):

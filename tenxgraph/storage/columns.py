@@ -688,7 +688,7 @@ def build_isolation_where(
     params: list[Any],
     alias: str | None = None,
 ) -> str:
-    """Render ``conditions`` as ``"col" = $n AND ...``, appending each value to ``params``.
+    """Render conditions as SQL predicates, appending non-``None`` values to ``params``.
 
     Returns an empty string for no conditions. ``alias`` must be a plain identifier chosen by
     the caller (never user input); it is checked anyway.
@@ -698,6 +698,9 @@ def build_isolation_where(
     prefix = f"{alias}." if alias else ""
     clauses = []
     for spec, value in conditions:
+        if value is None:
+            clauses.append(f"{prefix}{spec.quoted} IS NULL")
+            continue
         params.append(value)
         clauses.append(f"{prefix}{spec.quoted} = ${len(params)}")
     return " AND ".join(clauses)

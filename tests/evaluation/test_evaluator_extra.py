@@ -1,3 +1,4 @@
+import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -232,3 +233,45 @@ def test_evaluate_sync_runs_async_evaluate(monkeypatch):
     monkeypatch.setattr(AgentEvaluator, "evaluate", AsyncMock(return_value=fake_report))
     out = AgentEvaluator.evaluate_sync(MagicMock(), TrajectoryCollector(), "dummy")
     assert out is fake_report
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("configured_parallel", "overrides", "expected_parallel", "expected_limit", "expected_peak"),
+    [
+        (True, {}, True, 2, 2),
+        (True, {"parallel": False}, False, 2, 1),
+        (True, {"max_concurrency": 1}, True, 1, 1),
+        (False, {"parallel": True, "max_concurrency": 3}, True, 3, 3),
+    ],
+)
+async def test_evaluate_resolves_parallel_config_and_overrides(
+    configured_parallel, overrides, expected_parallel, expected_limit, expected_peak
+):
+    config = EvalConfig(parallel=configured_parallel, max_concurrency=2)
+    config.reporter.enabled = False
+    evaluator = AgentEvaluator(MagicMock(), TrajectoryCollector(), config=config)
+    cases = [EvalCase.single_turn(f"c{i}", "u", "a") for i in range(4)]
+    eval_set = EvalSet(eval_set_id="parallel-config", eval_cases=cases)
+    active = 0
+    peak = 0
+
+    async def fake_run(case, collector_override=None):
+        nonlocal active, peak
+        active += 1
+        peak = max(peak, active)
+        try:
+            await asyncio.sleep(0)
+            return EvalCaseResult.success(eval_id=case.eval_id, criterion_results=[])
+        finally:
+            active -= 1
+
+    with patch.object(evaluator, "_evaluate_case", side_effect=fake_run):
+        report = await evaluator.evaluate(eval_set, **overrides)
+
+    assert peak == expected_peak
+    assert report.config_used["parallel"] is expected_parallel
+    assert report.config_used["max_concurrency"] == expected_limit
+    assert [result.eval_id for result in report.results] == [case.eval_id for case in cases]
+    assert config.parallel is configured_parallel
+    assert config.max_concurrency == 2

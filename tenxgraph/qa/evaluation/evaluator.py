@@ -215,7 +215,11 @@ class AgentEvaluator:
             eval_set_id=eval_set.eval_set_id,
             results=results,
             eval_set_name=eval_set.name,
-            config_used=self.config.model_dump(),
+            config_used={
+                **self.config.model_dump(),
+                "parallel": parallel,
+                "max_concurrency": max_concurrency,
+            },
         )
 
         if verbose:

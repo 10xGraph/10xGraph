@@ -34,6 +34,7 @@ from tenxgraph.core.state.base_context import BaseContextManager
 from tenxgraph.core.state.execution_state import register_per_turn_key
 from tenxgraph.core.state.message import Message
 from tenxgraph.prebuilt.agent._graph_base import _PrebuiltGraph
+from tenxgraph.runtime.adapters.llm.model_response_converter import ModelResponseConverter
 from tenxgraph.runtime.publisher.base_publisher import BasePublisher
 from tenxgraph.storage.media.config import MultimodalConfig
 from tenxgraph.storage.store.memory_config import MemoryConfig
@@ -167,6 +168,19 @@ def _make_route_fn(
         return "REPAIR"
 
     return _route
+
+
+class _RepairAgent(Agent):
+    async def execute(
+        self,
+        state: AgentState,
+        config: dict[str, Any],
+        *,
+        request_blocks: list[str] | None = None,
+    ) -> ModelResponseConverter:
+        attempts = state.execution_meta.internal_data.get(_ATTEMPTS_KEY, 0)
+        state.execution_meta.internal_data[_ATTEMPTS_KEY] = attempts + 1
+        return await super().execute(state, config, request_blocks=request_blocks)
 
 
 def _make_repair_fn(output_schema: type) -> Callable:
@@ -459,7 +473,7 @@ class StructuredOutputAgent[StateT: AgentState](_PrebuiltGraph[StateT]):
 
     def _build_repair_agent(self) -> Agent:
         """Build a dedicated LLM repair agent (used when *repair_system_prompt* is given)."""
-        return Agent(
+        return _RepairAgent(
             model=self._model,
             output_type=self._output_type,
             system_prompt=self._repair_system_prompt,
