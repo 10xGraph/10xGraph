@@ -1,4 +1,9 @@
+import json
+from pathlib import Path
 from unittest.mock import MagicMock, patch
+from uuid import UUID
+
+import pytest
 
 from tenxgraph.qa.evaluation.config.eval_config import ReporterConfig
 from tenxgraph.qa.evaluation.eval_result import CriterionResult, EvalCaseResult, EvalReport
@@ -138,3 +143,56 @@ def test_run_all_records_directory_creation_error(monkeypatch, tmp_path):
     assert out.has_errors is True
     assert any(name == "directory" for name, _ in out.errors)
     assert out.console_output is True
+
+
+@pytest.mark.parametrize("second_timestamp", [1760000000.8, 1760000000.1])
+def test_timestamped_reports_do_not_overwrite_other_runs(tmp_path, second_timestamp):
+    manager = ReporterManager(
+        ReporterConfig(output_dir=str(tmp_path), console=False, html=False, timestamp_files=True)
+    )
+    first = _sample_report()
+    first.timestamp = 1760000000.1
+    first.metadata = {"run": "first"}
+    second = _sample_report()
+    second.timestamp = second_timestamp
+    second.metadata = {"run": "second"}
+
+    uuids = [
+        UUID("12345678-0000-4000-8000-000000000000"),
+        UUID("abcdef12-0000-4000-8000-000000000000"),
+    ]
+    with patch("tenxgraph.qa.evaluation.reporters.manager.uuid4", side_effect=uuids):
+        first_output = manager.run_all(first)
+        second_output = manager.run_all(second)
+
+    assert not first_output.has_errors and not second_output.has_errors
+    assert first_output.json_path is not None and second_output.json_path is not None
+    assert first_output.json_path != second_output.json_path
+    assert Path(first_output.json_path).stem.rsplit("_", 1)[-1] == "12345678"
+    assert Path(second_output.json_path).stem.rsplit("_", 1)[-1] == "abcdef12"
+    assert json.loads(Path(first_output.json_path).read_text(encoding="utf-8"))["metadata"] == {
+        "run": "first"
+    }
+    assert json.loads(Path(second_output.json_path).read_text(encoding="utf-8"))["metadata"] == {
+        "run": "second"
+    }
+
+
+def test_fixed_report_filename_still_replaces_previous_report(tmp_path):
+    manager = ReporterManager(
+        ReporterConfig(output_dir=str(tmp_path), console=False, html=False, timestamp_files=False)
+    )
+    first = _sample_report()
+    second = _sample_report()
+    second.metadata = {"run": "second"}
+
+    first_output = manager.run_all(first)
+    second_output = manager.run_all(second)
+
+    assert not first_output.has_errors and not second_output.has_errors
+    assert first_output.json_path == second_output.json_path
+    assert second_output.json_path is not None
+    assert Path(second_output.json_path).name == "set_1_alpha.json"
+    assert json.loads(Path(second_output.json_path).read_text(encoding="utf-8"))["metadata"] == {
+        "run": "second"
+    }

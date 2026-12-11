@@ -41,6 +41,8 @@ From `1.0.0` on, `10xgraph`, `10xgraph-api` and `10xgraph-client` are versioned 
 
 - Error callbacks that return `None` no longer discard a recovery message. The last callback
   to return a `Message` determines the recovery value.
+- Timestamped evaluation reports use an eight-character run suffix to avoid overwriting
+  reports created in the same second.
 
 ## [1.1.0rc2] - 2026-12-08
 
