@@ -243,7 +243,7 @@ class ReporterManager:
 
         if self.config.timestamp_files:
             ts = format_timestamp(report.timestamp, fmt="%Y%m%d_%H%M%S")
-            return f"{safe_id}_{ts}_{uuid4().hex}"
+            return f"{safe_id}_{ts}_{uuid4().hex[:8]}"
         return safe_id
 
     def _log_summary(self, output: ReporterOutput) -> None:

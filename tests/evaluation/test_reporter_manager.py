@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 from unittest.mock import MagicMock, patch
+from uuid import UUID
 
 import pytest
 
@@ -156,12 +157,19 @@ def test_timestamped_reports_do_not_overwrite_other_runs(tmp_path, second_timest
     second.timestamp = second_timestamp
     second.metadata = {"run": "second"}
 
-    first_output = manager.run_all(first)
-    second_output = manager.run_all(second)
+    uuids = [
+        UUID("12345678-0000-4000-8000-000000000000"),
+        UUID("abcdef12-0000-4000-8000-000000000000"),
+    ]
+    with patch("tenxgraph.qa.evaluation.reporters.manager.uuid4", side_effect=uuids):
+        first_output = manager.run_all(first)
+        second_output = manager.run_all(second)
 
     assert not first_output.has_errors and not second_output.has_errors
     assert first_output.json_path is not None and second_output.json_path is not None
     assert first_output.json_path != second_output.json_path
+    assert Path(first_output.json_path).stem.rsplit("_", 1)[-1] == "12345678"
+    assert Path(second_output.json_path).stem.rsplit("_", 1)[-1] == "abcdef12"
     assert json.loads(Path(first_output.json_path).read_text(encoding="utf-8"))["metadata"] == {
         "run": "first"
     }
