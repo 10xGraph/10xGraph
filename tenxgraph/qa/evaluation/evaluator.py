@@ -164,8 +164,8 @@ class AgentEvaluator:
     async def evaluate(
         self,
         eval_set: EvalSet | str,
-        parallel: bool = False,
-        max_concurrency: int = 4,
+        parallel: bool | None = None,
+        max_concurrency: int | None = None,
         verbose: bool = False,
         output_dir: str | None = None,
     ) -> EvalReport:
@@ -173,8 +173,9 @@ class AgentEvaluator:
 
         Args:
             eval_set: EvalSet object or path to JSON file.
-            parallel: Whether to run cases in parallel.
-            max_concurrency: Maximum concurrent case evaluations.
+            parallel: Whether to run cases in parallel. Defaults to config.parallel.
+            max_concurrency: Maximum concurrent case evaluations. Defaults to
+                config.max_concurrency.
             verbose: Whether to log detailed progress.
             output_dir: Override the report output directory. If ``None``,
                 the value from ``ReporterConfig.output_dir`` is used.
@@ -186,6 +187,11 @@ class AgentEvaluator:
         """
         if isinstance(eval_set, str):
             eval_set = self._load_eval_set(eval_set)
+
+        parallel = self.config.parallel if parallel is None else parallel
+        max_concurrency = (
+            self.config.max_concurrency if max_concurrency is None else max_concurrency
+        )
 
         if verbose:
             logger.info(
@@ -210,7 +216,11 @@ class AgentEvaluator:
             eval_set_id=eval_set.eval_set_id,
             results=results,
             eval_set_name=eval_set.name,
-            config_used=self.config.model_dump(),
+            config_used={
+                **self.config.model_dump(),
+                "parallel": parallel,
+                "max_concurrency": max_concurrency,
+            },
         )
 
         if verbose:

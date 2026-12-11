@@ -163,6 +163,7 @@ class _PgMessagesMixin(PgHostBase):
 
         Raises:
             MessageNotFoundError: The thread has no such message.
+            ValueError: ``user_id`` or ``thread_id`` is missing from ``config``.
             Exception: If retrieval fails.
         """
         thread_id = self._message_thread_id(config)
@@ -219,6 +220,7 @@ class _PgMessagesMixin(PgHostBase):
             list[Message]: List of message objects.
 
         Raises:
+            ValueError: ``user_id`` or ``thread_id`` is missing from ``config``.
             Exception: If listing fails.
         """
         offset, limit = validate_page(offset, limit)
@@ -306,6 +308,7 @@ class _PgMessagesMixin(PgHostBase):
             caller's scope does not reach its thread.
 
         Raises:
+            ValueError: ``user_id`` or ``thread_id`` is missing from ``config``.
             Exception: If deletion fails.
         """
         thread_id = self._message_thread_id(config)
@@ -409,6 +412,9 @@ class _PgMessagesMixin(PgHostBase):
             Message | None: The updated message, or None if it does not exist in this
             thread (or the caller does not own the thread: a write stays own whatever the
             reach).
+
+        Raises:
+            ValueError: ``user_id`` or ``thread_id`` is missing from ``config``.
         """
         reject_unstorable(metadata)
         thread_id = self._message_thread_id(config)

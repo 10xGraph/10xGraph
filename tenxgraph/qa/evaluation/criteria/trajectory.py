@@ -87,7 +87,7 @@ class TrajectoryMatchCriterion(SyncCriterion):
                 for a, e in zip(actual[:min_len], expected[:min_len], strict=False)
                 if self._tools_match(a, e, check_args)
             )
-            return matches / len(expected)
+            return matches / max(len(actual), len(expected))
         matches = sum(
             1 for a, e in zip(actual, expected, strict=False) if self._tools_match(a, e, check_args)
         )
@@ -181,7 +181,7 @@ class NodeOrderMatchCriterion(SyncCriterion):
             matches = sum(
                 1 for a, e in zip(actual[:min_len], expected[:min_len], strict=False) if a == e
             )
-            return matches / len(expected)
+            return matches / max(len(actual), len(expected))
         matches = sum(1 for a, e in zip(actual, expected, strict=False) if a == e)
         return matches / len(expected)
 
