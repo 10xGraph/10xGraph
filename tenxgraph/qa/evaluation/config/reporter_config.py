@@ -64,7 +64,7 @@ class ReporterConfig(BaseModel):
         include_node_responses: Include per-node intermediate data in reports.
         include_actual_response: Include agent final response in reports.
         include_tool_call_details: Include tool arguments and results in reports.
-        timestamp_files: Append timestamp to generated filenames.
+        timestamp_files: Append a timestamp and unique run suffix to generated filenames.
     """
 
     enabled: bool = True
