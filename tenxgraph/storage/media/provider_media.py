@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import warnings
 from typing import Any
 
 
@@ -214,8 +215,9 @@ def prepare_google_content_part(
 def create_openai_file_search_tool(file_ids: list[str]) -> dict[str, Any]:
     """Create an OpenAI file_search tool attachment for PDF documents.
 
-    Use this when you have PDF file IDs (from OpenAI Files API) and want
-    to enable the model to search through them.
+    Deprecated: does not work and is removed in 2.0. It ignores ``file_ids`` and always
+    sends ``vector_store_ids: []``. Build the file_search tool dict with your vector
+    store ids yourself.
 
     Args:
         file_ids: List of OpenAI file IDs (e.g., from ``client.files.create()``).
@@ -223,6 +225,12 @@ def create_openai_file_search_tool(file_ids: list[str]) -> dict[str, Any]:
     Returns:
         A tool dict for the OpenAI chat completions ``tools`` parameter.
     """
+    warnings.warn(
+        "create_openai_file_search_tool does not work (it ignores file_ids) and is removed "
+        "in 10xgraph 2.0. Build the file_search tool dict with your vector store ids yourself.",
+        DeprecationWarning,
+        stacklevel=2,
+    )
     return {
         "type": "file_search",
         "file_search": {

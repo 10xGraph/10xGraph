@@ -120,6 +120,14 @@ class TestStoreFilters:
         with pytest.raises(FilterError, match="Unsupported filter"):
             await store.aget_all(CFG, filters={"tag": {"in": ["a"]}})
 
+    @pytest.mark.parametrize("filters", [{"a\x00b": "x"}, {"tag": "a\x00"}, {"tag": "\ud800"}])
+    @pytest.mark.asyncio
+    async def test_metadata_filter_with_nul_or_surrogate_is_a_filter_error(self, filters):
+        store, conn, _ = _store()
+        with pytest.raises(FilterError, match="NUL"):
+            await store.aget_all(CFG, filters=filters)
+        assert not [c for c in conn.calls if c[0] in ("fetch", "execute")]
+
     @pytest.mark.asyncio
     async def test_bad_operator_on_column(self):
         store, _, _ = _tstore()

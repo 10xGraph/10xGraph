@@ -812,7 +812,7 @@ async def sync_data(
     new_state = copy_state(state)
     # if context manager is available then utilize it
     if context_manager and trim:
-        new_state = await call_sync_or_async(context_manager.trim_context, state)
+        new_state = await call_sync_or_async(context_manager.trim_context, new_state)
         is_context_trimmed = True
 
     # Fire on_checkpoint hook before persisting

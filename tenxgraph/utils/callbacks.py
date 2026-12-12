@@ -24,6 +24,7 @@ invocation contexts.
 
 import inspect
 import logging
+import warnings
 from abc import ABC, abstractmethod
 from collections.abc import Awaitable, Callable
 from enum import StrEnum
@@ -91,8 +92,20 @@ class InvocationType(StrEnum):
     AI = "ai"
     TOOL = "tool"
     MCP = "mcp"
+    # Deprecated: nothing fires this type, so hooks registered under it never run.
+    # Registering one warns; removed in 2.0.
     INPUT_VALIDATION = "input_validation"
     SKILL = "skill"
+
+
+def _warn_if_never_fired(invocation_type: "InvocationType") -> None:
+    if invocation_type == InvocationType.INPUT_VALIDATION:
+        warnings.warn(
+            "InvocationType.INPUT_VALIDATION is never fired, so callbacks registered for it "
+            "never run; it will be removed in 2.0.",
+            DeprecationWarning,
+            stacklevel=3,
+        )
 
 
 class CallbackContext(BaseModel):
@@ -430,6 +443,7 @@ class CallbackManager:
             invocation_type (InvocationType): The type of invocation (AI, TOOL, MCP).
             callback (BeforeInvokeCallbackType): The callback to register.
         """
+        _warn_if_never_fired(invocation_type)
         self._before_callbacks[invocation_type].append(callback)
         logger.debug(
             "Registered before_invoke callback for %s: %s",
@@ -447,6 +461,7 @@ class CallbackManager:
             invocation_type (InvocationType): The type of invocation (AI, TOOL, MCP).
             callback (AfterInvokeCallbackType): The callback to register.
         """
+        _warn_if_never_fired(invocation_type)
         self._after_callbacks[invocation_type].append(callback)
         logger.debug(
             "Registered after_invoke callback for %s: %s",
@@ -464,6 +479,7 @@ class CallbackManager:
             invocation_type (InvocationType): The type of invocation (AI, TOOL, MCP).
             callback (OnErrorCallbackType): The callback to register.
         """
+        _warn_if_never_fired(invocation_type)
         self._error_callbacks[invocation_type].append(callback)
         logger.debug(
             "Registered on_error callback for %s: %s",

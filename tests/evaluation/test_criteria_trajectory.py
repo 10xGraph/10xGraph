@@ -77,9 +77,16 @@ class TestTrajectoryExactMatch:
         actual = _make_result(["tool_a", "tool_b", "tool_c"])
         expected = _make_case(["tool_a", "tool_b"])
         result = criterion.evaluate_sync(actual, expected)
-        # len different: min_len=2, both match → 2/2 = 1? Actually: len(actual)=3 != len(expected)=2
-        # min_len=2, matches = 2, score = 2/2 = 1.0 (it only counts the first 2)
-        assert result.score == pytest.approx(1.0)
+        # Extra calls must not receive a perfect exact-match score.
+        assert result.score == pytest.approx(2 / 3)
+
+    def test_extra_actual_tool_fails_perfect_threshold(self):
+        criterion = TrajectoryMatchCriterion(
+            config=CriterionConfig.trajectory(threshold=1.0, match_type=MatchType.EXACT)
+        )
+        result = criterion.evaluate_sync(_make_result(["lookup", "extra"]), _make_case(["lookup"]))
+        assert result.score == pytest.approx(0.5)
+        assert not result.passed
 
     def test_wrong_order(self):
         criterion = TrajectoryMatchCriterion(
@@ -226,6 +233,16 @@ class TestNodeOrderMatchCriterion:
         # len mismatch: min_len=2, actual[:2]=["MAIN","MAIN"], expected[:2]=["MAIN","TOOL"]
         # matches=1, score=1/3
         assert result.score == pytest.approx(1 / 3)
+
+    def test_exact_match_extra_node(self):
+        criterion = NodeOrderMatchCriterion(
+            config=CriterionConfig.node_order(threshold=1.0, match_type=MatchType.EXACT)
+        )
+        actual = _make_result(node_visits=["lookup", "extra"])
+        expected = _make_case(expected_nodes=["lookup"])
+        result = criterion.evaluate_sync(actual, expected)
+        assert result.score == pytest.approx(0.5)
+        assert not result.passed
 
     def test_no_expected_nodes(self):
         criterion = NodeOrderMatchCriterion(

@@ -587,6 +587,28 @@ class TestReadSkillFile:
         text = read_skill_file(meta, "assets/logo.png", 10_000)
         assert "binary file" in text
 
+    @pytest.mark.parametrize("prefix_len", [8_192, 9_000])
+    def test_binary_file_nul_beyond_8kib_rejected(self, meta, prefix_len):
+        rel_path = f"assets/late_nul_{prefix_len}.bin"
+        payload = b"a" * prefix_len + b"\x00" + b"tail"
+        (Path(meta.skill_dir) / rel_path).write_bytes(payload)
+
+        with pytest.raises(SkillResourceError, match="binary file"):
+            read_skill_file(meta, rel_path, 12_000, text_only=True)
+
+        text = read_skill_file(meta, rel_path, 12_000)
+        assert "binary file" in text
+        assert "\x00" not in text
+
+    def test_binary_check_scoped_to_returned_bytes(self, meta):
+        payload = b"a" * 9_000 + b"\x00" + b"tail"
+        (Path(meta.skill_dir) / "assets" / "truncated_prefix.bin").write_bytes(payload)
+
+        prefix = read_skill_file(meta, "assets/truncated_prefix.bin", 8_500, text_only=True)
+        assert prefix.startswith("a" * 8_500)
+        assert "\x00" not in prefix
+        assert f"truncated: showing the first 8500 of {len(payload)} bytes" in prefix
+
     def test_truncation(self, meta):
         text = read_skill_file(meta, "references/big.md", 10)
         assert text.startswith("x" * 10)

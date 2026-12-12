@@ -118,7 +118,7 @@ async def test_plan_act_reflect_iterations_are_per_turn(stream):
     app = _par_graph(plays)
     for turn in range(1, 4):
         await _turn(app, "t", stream)
-        assert len(plays) == 3 * turn  # initial pass + 2 iterations
+        assert len(plays) == 2 * turn  # max_iterations=2 cycles in total
 
 
 class _Out(BaseModel):

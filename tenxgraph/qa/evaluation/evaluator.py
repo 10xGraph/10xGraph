@@ -164,8 +164,8 @@ class AgentEvaluator:
     async def evaluate(
         self,
         eval_set: EvalSet | str,
-        parallel: bool = False,
-        max_concurrency: int = 4,
+        parallel: bool | None = None,
+        max_concurrency: int | None = None,
         verbose: bool = False,
         output_dir: str | None = None,
     ) -> EvalReport:
@@ -173,8 +173,9 @@ class AgentEvaluator:
 
         Args:
             eval_set: EvalSet object or path to JSON file.
-            parallel: Whether to run cases in parallel.
-            max_concurrency: Maximum concurrent case evaluations.
+            parallel: Whether to run cases in parallel. ``None`` uses ``config.parallel``.
+            max_concurrency: Maximum concurrent case evaluations. ``None`` uses
+                ``config.max_concurrency``.
             verbose: Whether to log detailed progress.
             output_dir: Override the report output directory. If ``None``,
                 the value from ``ReporterConfig.output_dir`` is used.
@@ -186,6 +187,10 @@ class AgentEvaluator:
         """
         if isinstance(eval_set, str):
             eval_set = self._load_eval_set(eval_set)
+        if parallel is None:
+            parallel = self.config.parallel
+        if max_concurrency is None:
+            max_concurrency = self.config.max_concurrency
 
         if verbose:
             logger.info(
@@ -210,7 +215,11 @@ class AgentEvaluator:
             eval_set_id=eval_set.eval_set_id,
             results=results,
             eval_set_name=eval_set.name,
-            config_used=self.config.model_dump(),
+            config_used={
+                **self.config.model_dump(),
+                "parallel": parallel,
+                "max_concurrency": max_concurrency,
+            },
         )
 
         if verbose:
@@ -517,18 +526,59 @@ class AgentEvaluator:
         case: EvalCase,
         collector_override: TrajectoryCollector | None = None,
     ) -> EvalCaseResult:
-        """Evaluate a single test case.
+        """Evaluate a single test case under the configured per-case deadline.
 
-        Supports multi-turn conversations: iterates over every Invocation in
-        case.conversation, feeding the agent one user message per turn and
-        accumulating execution data across turns.
+        A case that runs past ``EvalConfig.timeout`` is cancelled and reported
+        as a failure result, so one stalled graph cannot hold up the rest of a
+        batch.
 
         Args:
             case: The evaluation case to run.
             collector_override: Optional per-case collector (used in parallel
                 mode to avoid cross-case data bleed).
+
+        Returns:
+            The case result, or a failure result whose ``error`` names the
+            deadline that was exceeded.
         """
         start_time = time.time()
+        timeout = self.config.timeout
+
+        try:
+            async with asyncio.timeout(timeout):
+                return await self._run_case_under_deadline(
+                    case,
+                    start_time,
+                    collector_override,
+                )
+        except TimeoutError:
+            logger.warning(
+                "Case %s timed out after %ss",
+                case.eval_id,
+                timeout,
+            )
+            return EvalCaseResult.failure(
+                eval_id=case.eval_id,
+                error=f"Evaluation timed out after {timeout}s",
+                name=case.name,
+                duration_seconds=time.time() - start_time,
+                expected=case.expected_summary(),
+            )
+
+    async def _run_case_under_deadline(
+        self,
+        case: EvalCase,
+        start_time: float,
+        collector_override: TrajectoryCollector | None = None,
+    ) -> EvalCaseResult:
+        """Run the conversation turns and the criteria for one case.
+
+        Split from ``_evaluate_case`` so the deadline covers the whole case
+        while the generic exception handler below stays clear of the
+        cancellation path.  Supports multi-turn conversations: iterates over
+        every Invocation in case.conversation, feeding the agent one user
+        message per turn and accumulating execution data across turns.
+        """
         collector = collector_override or self.collector
 
         try:
@@ -668,9 +718,9 @@ class AgentEvaluator:
 
         collector = TrajectoryCollector(capture_all_events=True)
         _, callback_mgr = make_trajectory_callback(collector)
-        # Re-compile with the collector's callback_manager
-        if hasattr(graph, "compile"):
-            graph = graph.compile(callback_manager=callback_mgr)
+        # The loaded graph is already compiled: bind the collector's manager into its container,
+        # where each run looks the CallbackManager up.
+        graph._state_graph._container.bind_instance(CallbackManager, callback_mgr)
         evaluator = cls(graph, collector, config)
         return await evaluator.evaluate(eval_file)
 

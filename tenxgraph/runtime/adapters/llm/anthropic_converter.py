@@ -287,6 +287,10 @@ class AnthropicConverter(BaseConverter):
         # One id for every delta message and the final message of this response.
         message_id = generate_id()
         usage_obj: Any = None
+        start_usage: Any = None
+        # Server tools run on Anthropic's side: kept as records, never in ``tool_calls``.
+        server_calls: list[dict[str, Any]] = []
+        server_results: list[dict[str, Any]] = []
 
         metadata: dict[str, Any] = dict(meta or {})
         metadata["provider"] = "anthropic"
@@ -307,7 +311,7 @@ class AnthropicConverter(BaseConverter):
                     message_obj = getattr(event, "message", None)
                     metadata["response_id"] = str(getattr(message_obj, "id", None) or "")
                     model = getattr(message_obj, "model", "") or ""
-                    usage_obj = getattr(message_obj, "usage", None)
+                    usage_obj = start_usage = getattr(message_obj, "usage", None)
 
                 elif etype == "content_block_start":
                     block = getattr(event, "content_block", None)
@@ -321,12 +325,15 @@ class AnthropicConverter(BaseConverter):
                         thinking_blocks[getattr(event, "index", 0)] = {
                             "redacted": getattr(block, "data", "") or "",
                         }
-                    if btype == "tool_use":
+                    if btype in ("tool_use", "server_tool_use"):
                         tool_blocks[getattr(event, "index", 0)] = {
                             "id": getattr(block, "id", ""),
                             "name": getattr(block, "name", ""),
                             "json": "",
+                            "server": btype == "server_tool_use",
                         }
+                    elif btype in SERVER_TOOL_RESULT_TYPES:
+                        server_results.append(_server_result_payload(block))
 
                 elif etype == "content_block_delta":
                     delta = getattr(event, "delta", None)
@@ -363,7 +370,8 @@ class AnthropicConverter(BaseConverter):
                     index = getattr(event, "index", 0)
                     entry = tool_blocks.pop(index, None)
                     if entry is not None:
-                        tool_calls.append(self._finalise_tool_call(entry))
+                        call = self._finalise_tool_call(entry)
+                        (server_calls if entry["server"] else tool_calls).append(call)
 
                 elif etype == "message_delta":
                     delta = getattr(event, "delta", None)
@@ -408,10 +416,17 @@ class AnthropicConverter(BaseConverter):
             blocks.append(ReasoningBlock(summary=accumulated_reasoning))
         if accumulated_text:
             blocks.append(TextBlock(text=accumulated_text))
-        for call in tool_calls:
-            function = call["function"]
-            args, _ = parse_tool_arguments(function["arguments"], tool_name=function["name"])
-            blocks.append(ToolCallBlock(id=call["id"], name=function["name"], args=args))
+        for calls, tool_type in ((server_calls, "server_tool"), (tool_calls, None)):
+            for call in calls:
+                function = call["function"]
+                args, _ = parse_tool_arguments(function["arguments"], tool_name=function["name"])
+                blocks.append(
+                    ToolCallBlock(
+                        id=call["id"], name=function["name"], args=args, tool_type=tool_type
+                    )
+                )
+        if server_results:
+            metadata["server_tool_results"] = server_results
         if stop_reason == _MAX_TOKENS:
             blocks, tool_calls = _drop_truncated_tool_calls(blocks, tool_calls, metadata)
 
@@ -429,7 +444,7 @@ class AnthropicConverter(BaseConverter):
             delta=False,
             timestamp=datetime.now().timestamp(),
             metadata=metadata,
-            usages=self._usage_from_obj(usage_obj),
+            usages=self._usage_from_obj(usage_obj, start_usage),
             tools_calls=tool_calls or None,
         )
 
@@ -462,8 +477,12 @@ class AnthropicConverter(BaseConverter):
         )
 
     @staticmethod
-    def _usage_from_obj(usage: Any) -> TokenUsages:
-        """Build TokenUsages from a raw usage object (or zeros when absent)."""
+    def _usage_from_obj(usage: Any, start: Any = None) -> TokenUsages:
+        """Build TokenUsages from a raw usage object (or zeros when absent).
+
+        A stream's ``message_delta`` usage carries the final output tokens but may leave the
+        input and cache counts empty; those fall back to the ``message_start`` usage ``start``.
+        """
         if usage is None:
             return TokenUsages(
                 completion_tokens=0,
@@ -473,13 +492,17 @@ class AnthropicConverter(BaseConverter):
                 cache_creation_input_tokens=0,
                 cache_read_input_tokens=0,
             )
-        prompt = getattr(usage, "input_tokens", 0) or 0
-        completion = getattr(usage, "output_tokens", 0) or 0
+
+        def count(name: str) -> int:
+            return getattr(usage, name, 0) or getattr(start, name, 0) or 0
+
+        prompt = count("input_tokens")
+        completion = count("output_tokens")
         return TokenUsages(
             completion_tokens=completion,
             prompt_tokens=prompt,
             total_tokens=prompt + completion,
             reasoning_tokens=0,
-            cache_creation_input_tokens=getattr(usage, "cache_creation_input_tokens", 0) or 0,
-            cache_read_input_tokens=getattr(usage, "cache_read_input_tokens", 0) or 0,
+            cache_creation_input_tokens=count("cache_creation_input_tokens"),
+            cache_read_input_tokens=count("cache_read_input_tokens"),
         )

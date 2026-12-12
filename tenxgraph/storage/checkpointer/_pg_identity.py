@@ -118,11 +118,14 @@ class _PgIdentityMixin(PgHostBase):
             self._db_message_id(message.message_id)
 
     def _message_thread_id(self, config: dict[str, Any]) -> str | int:
-        """``thread_id`` of the config in the column's type; message methods need no user."""
-        thread_id = config.get("thread_id")
-        if not thread_id:
-            raise ValueError("thread_id must be provided in config")
-        return self._db_thread_id(thread_id)
+        """``thread_id`` of the config in the column's type.
+
+        A missing user raises the same ``ValueError`` as the state methods
+        (``_validate_config``). The caller still applies the owner and tenant
+        filter when a user is present.
+        """
+        thread_id, _user_id = self._validate_config(config)
+        return thread_id
 
     def _get_thread_key(
         self,

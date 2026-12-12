@@ -284,7 +284,7 @@ def _make_reflect_route(max_iterations: int) -> Callable[[AgentState], str]:
 
     Routing logic (evaluated in order):
 
-    1. If ``max_iterations`` is reached → ``END``.
+    1. If this REFLECT closes the ``max_iterations``-th cycle → ``END``.
     2. If the reflector signalled ``[DONE]`` (per-turn flag, or the token still in the
        last message, case-insensitive) → ``END``.
     3. If the last REFLECT reply is empty (no text, no tool calls) → ``END`` with a warning.
@@ -299,8 +299,9 @@ def _make_reflect_route(max_iterations: int) -> Callable[[AgentState], str]:
     def _route(state: AgentState) -> str:
         iterations = state.execution_meta.internal_data.get(_ITERATIONS_KEY, 0)
 
-        # Hard cap first — avoids wasted LLM calls.
-        if iterations >= max_iterations:
+        # Hard cap first — avoids wasted LLM calls. The counter is the number of cycles
+        # already routed back, so this REFLECT closes cycle ``iterations + 1``.
+        if iterations + 1 >= max_iterations:
             logger.warning("PlanActReflect reached max_iterations=%d; terminating.", max_iterations)
             return END
 

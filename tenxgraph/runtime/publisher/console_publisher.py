@@ -5,6 +5,7 @@ and debugging purposes.
 """
 
 import logging
+import warnings
 from typing import Any
 
 from .base_publisher import BasePublisher
@@ -29,9 +30,9 @@ class ConsolePublisher(BasePublisher):
     logging configuration.
 
     Attributes:
-        format: Output format ('json' by default).
-        include_timestamp: Whether to include timestamp (True by default).
-        indent: Indentation for output (2 by default).
+        format: Deprecated, no effect. Removed in 2.0.
+        include_timestamp: Deprecated, no effect. Removed in 2.0.
+        indent: Deprecated, no effect. Removed in 2.0.
         use_logger: Emit via the ``tenxgraph.publisher`` logger instead of stdout
             (False by default).
     """
@@ -41,13 +42,20 @@ class ConsolePublisher(BasePublisher):
 
         Args:
             config: Configuration dictionary. Supported keys:
-                - format: Output format (default: 'json').
-                - include_timestamp: Whether to include timestamp (default: True).
-                - indent: Indentation for output (default: 2).
+                - format, include_timestamp, indent: deprecated. They are stored
+                  but never used, and are removed in 2.0.
                 - use_logger: Emit via the logger instead of stdout
                   (default: False).
         """
         super().__init__(config or {})
+        unused = [k for k in ("format", "include_timestamp", "indent") if config and k in config]
+        if unused:
+            warnings.warn(
+                f"ConsolePublisher options {', '.join(unused)} have no effect and are "
+                "removed in 10xgraph 2.0.",
+                DeprecationWarning,
+                stacklevel=2,
+            )
         self.format = config.get("format", "json") if config else "json"
         self.include_timestamp = config.get("include_timestamp", True) if config else True
         self.indent = config.get("indent", 2) if config else 2

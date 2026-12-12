@@ -311,3 +311,32 @@ class TestShutdownWithTimeout:
         assert signal.SIGTERM in SIGNAL_NAMES
         assert SIGNAL_NAMES[signal.SIGINT] == "SIGINT"
         assert SIGNAL_NAMES[signal.SIGTERM] == "SIGTERM"
+
+
+class TestShutdownNits:
+    def test_delayed_signal_with_default_handler_does_not_raise_type_error(self, monkeypatch):
+        calls = []
+        monkeypatch.setattr(signal, "raise_signal", calls.append)
+        original = signal.getsignal(signal.SIGTERM)
+        signal.signal(signal.SIGTERM, signal.SIG_DFL)
+        try:
+            with DelayedKeyboardInterrupt() as dki:
+                dki._handler(signal.SIGTERM, None)
+        finally:
+            signal.signal(signal.SIGTERM, original)
+        assert calls == [signal.SIGTERM]
+
+    @pytest.mark.asyncio
+    async def test_exception_handler_accepts_oserror_without_winerror(self):
+        loop = asyncio.get_event_loop()
+        setup_exception_handler(loop)
+        handler = loop.get_exception_handler()
+        handler(loop, {"exception": OSError("boom"), "message": "m"})  # no AttributeError
+
+    @pytest.mark.asyncio
+    async def test_unregister_removes_the_loop_handler(self):
+        manager = GracefulShutdownManager()
+        loop = asyncio.get_running_loop()
+        manager.register_signal_handlers(loop=loop)
+        manager.unregister_signal_handlers()
+        assert not loop.remove_signal_handler(signal.SIGTERM)  # nothing left to remove
