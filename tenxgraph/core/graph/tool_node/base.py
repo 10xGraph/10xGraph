@@ -40,7 +40,7 @@ from tenxgraph.utils.log_safety import log_safe
 from tenxgraph.utils.validators import clean_unstorable
 
 from . import deps
-from ._helpers import publish_tool_end, tool_start_event
+from ._helpers import ToolResultPayload, publish_tool_end, tool_start_event
 from .local_exec import LocalExecMixin, check_credential_annotation
 from .mcp_auth import MCPAuth, install_mcp_auth
 from .mcp_exec import DEFAULT_MCP_CONNECT_TIMEOUT, MCPMixin
@@ -504,11 +504,16 @@ class ToolNode(
                 await self._mcp_execute(name, args, tool_call_id, config, callback_manager)
             )
         elif name in self._funcs:
-            result = clean_unstorable(
-                await self._internal_execute(
-                    name, args, tool_call_id, config, state, callback_manager, emit=emit
-                )
+            local = await self._internal_execute(
+                name, args, tool_call_id, config, state, callback_manager, emit=emit
             )
+            if isinstance(local, ToolResultPayload):
+                # Cleaning the whole mapping would discard the field names needed for replay.
+                local["messages"] = clean_unstorable(local["messages"])
+                local["state"] = clean_unstorable(local["state"])
+                result = local
+            else:
+                result = clean_unstorable(local)
         else:
             result = self._unknown_tool(name, args, tool_call_id, config)
 

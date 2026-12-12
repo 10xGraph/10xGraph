@@ -12,7 +12,7 @@ from contextlib import contextmanager
 from typing import Any
 
 from tenxgraph.core.exceptions import NodeError, NodeTimeoutError
-from tenxgraph.core.graph.tool_node._helpers import generic_tool_failure
+from tenxgraph.core.graph.tool_node._helpers import ToolResultPayload, generic_tool_failure
 from tenxgraph.core.graph.utils.guards import execute_with_guards, resolve_timeout
 from tenxgraph.core.graph.utils.tool_dispatch import (
     allowed_tool_names,
@@ -20,6 +20,7 @@ from tenxgraph.core.graph.utils.tool_dispatch import (
     handoff_tool_messages,
     parse_call_arguments,
 )
+from tenxgraph.core.graph.utils.utils import _validated_field
 from tenxgraph.core.state import AgentState, Message
 from tenxgraph.core.state.message_block import ToolResultBlock
 from tenxgraph.core.state.stream_emitter import StreamEmitter
@@ -205,6 +206,7 @@ class ToolRuntimeMixin:
         origin_message_id: str | None,
         tool_call_id: str,
         function_name: str,
+        state: AgentState,
     ) -> tuple[str | None, Any]:
         """The call's ledger key, and its recorded result when it already ran.
 
@@ -219,7 +221,7 @@ class ToolRuntimeMixin:
         )
         if not (checkpointer and ledger_key):
             return ledger_key, None
-        recorded = await self._get_recorded_tool_result(checkpointer, config, ledger_key)
+        recorded = await self._get_recorded_tool_result(checkpointer, config, ledger_key, state)
         if recorded is not None:
             logger.info(
                 "Node '%s': tool '%s' (call %s) already executed; "
@@ -271,6 +273,7 @@ class ToolRuntimeMixin:
         checkpointer: "BaseCheckpointer",
         config: dict[str, Any],
         tool_call_id: str,
+        state: AgentState | None = None,
     ) -> Message | dict[str, Any] | None:
         """Load a previously recorded tool result and rehydrate it."""
         try:
@@ -292,20 +295,29 @@ class ToolRuntimeMixin:
             return None
 
         kind = recorded.get("__kind__")
-        if kind == "message":
-            try:
-                return Message.model_validate(recorded["value"])
-            except Exception as e:
-                logger.warning(
-                    "Node '%s': tool ledger entry for call %s is unreadable (%s); "
-                    "the tool will run again",
-                    self.name,
-                    tool_call_id,
-                    e,
-                )
-                return None
         if kind == "raw":
             return recorded.get("value")
+        try:
+            if kind == "message":
+                return Message.model_validate(recorded["value"])
+            if kind == "tool_result" and state is not None:
+                message = Message.model_validate(recorded["value"])
+                # Validate the entire patch before changing the current branch.
+                updates = {
+                    key: _validated_field(state, key, value)
+                    for key, value in recorded["state"].items()
+                }
+                for key, value in updates.items():
+                    setattr(state, key, value)
+                return ToolResultPayload(state, message, set(updates))
+        except Exception as e:
+            logger.warning(
+                "Node '%s': tool ledger entry for call %s is unreadable (%s); "
+                "the tool will run again",
+                self.name,
+                tool_call_id,
+                e,
+            )
         return None
 
     async def _record_tool_result(
@@ -316,12 +328,19 @@ class ToolRuntimeMixin:
         tool_result: Any,
     ) -> None:
         """Durably record a completed tool call against its tool_call_id."""
-        if isinstance(tool_result, Message):
-            payload = {"__kind__": "message", "value": tool_result.model_dump(mode="json")}
-        else:
-            payload = {"__kind__": "raw", "value": tool_result}
-
         try:
+            if isinstance(tool_result, Message):
+                payload = {"__kind__": "message", "value": tool_result.model_dump(mode="json")}
+            elif isinstance(tool_result, ToolResultPayload):
+                payload = {
+                    "__kind__": "tool_result",
+                    "value": tool_result["messages"].model_dump(mode="json"),
+                    "state": tool_result["state"].model_dump(
+                        mode="json", include=tool_result.fields
+                    ),
+                }
+            else:
+                payload = {"__kind__": "raw", "value": tool_result}
             await checkpointer.aput_tool_result(config, tool_call_id, payload)
         except Exception as e:
             # The tool already ran. We could not record that, so a replay of this

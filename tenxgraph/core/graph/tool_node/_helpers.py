@@ -12,13 +12,22 @@ import time
 import typing as t
 import uuid
 
-from tenxgraph.core.state import ErrorBlock, Message, ToolCallBlock, ToolResultBlock
+from tenxgraph.core.state import AgentState, ErrorBlock, Message, ToolCallBlock, ToolResultBlock
 from tenxgraph.runtime.publisher.events import ContentType, Event, EventModel, EventType
 from tenxgraph.runtime.publisher.publish import listening, publish_event
 from tenxgraph.utils.log_safety import error_details, log_safe
 
 
 logger = logging.getLogger("tenxgraph.graph.tool_node")
+
+
+class ToolResultPayload(dict[str, t.Any]):
+    """Keep the tool's write set for replay without adding keys to the public result."""
+
+    def __init__(self, state: AgentState, messages: Message, fields: set[str]) -> None:
+        super().__init__(state=state, messages=messages)
+        self.fields = fields
+
 
 _STATUS_OK: set[str] = {"completed", "success", "ok", "done", "true", "1"}
 _STATUS_FAIL: set[str] = {"failed", "failure", "error", "false", "0"}
