@@ -809,7 +809,7 @@ class LiveAgent(AgentSkillsMixin, AgentMemoryMixin, BaseAgent):
         checkpointer = self._session_checkpointer
         ledger = _LedgerAccess(self._node_name_or_default(), tool_node)
         if checkpointer is not None and key:
-            recorded = await ledger._get_recorded_tool_result(checkpointer, config, key)
+            recorded = await ledger._get_recorded_tool_result(checkpointer, config, key, state)
             if recorded is not None:
                 logger.debug(
                     "realtime tool '%s' (call %s) replayed from ledger", event.name, event.id
