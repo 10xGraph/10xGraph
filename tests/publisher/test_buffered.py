@@ -310,3 +310,50 @@ async def test_broker_close_flushes_first():
     pub.enqueue(_event(0))
     await pub.close()
     pub.publish_batch.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_stop_buffer_keeps_an_event_that_arrives_while_the_worker_stops():
+    pub = Fake()
+    late = _event(7)
+
+    async def worker():
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            pub.enqueue(late)  # a publisher racing with the stop
+            raise
+
+    pub._worker = asyncio.get_running_loop().create_task(worker())
+    await asyncio.sleep(0)
+    await pub.stop_buffer()
+
+    assert pub.batches == [[7]]
+    assert pub._worker is None
+
+
+@pytest.mark.asyncio
+async def test_stop_buffer_gives_up_when_events_keep_arriving(caplog):
+    pub = Fake()
+    loop = asyncio.get_running_loop()
+    starts = []
+
+    def producer_worker():
+        async def worker():
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                starts.append(1)
+                pub._queue.append(_event(len(starts)))  # a producer that never stops
+                pub._worker = producer_worker()
+                raise
+
+        return loop.create_task(worker())
+
+    pub._worker = producer_worker()
+    await asyncio.sleep(0)
+    with caplog.at_level(logging.WARNING, logger="tenxgraph.publisher"):
+        await asyncio.wait_for(pub.stop_buffer(), 2)
+    assert "dropped" in caplog.text
+    assert not pub._queue
+    assert len(starts) <= 4

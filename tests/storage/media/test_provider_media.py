@@ -129,3 +129,8 @@ async def test_resolver_uploads_with_the_agents_google_client():
     client.aio.files.upload.assert_awaited_once()
     client.files.upload.assert_not_called()
     default_client.assert_not_called()
+
+
+def test_file_search_tool_is_deprecated():
+    with pytest.warns(DeprecationWarning, match="removed in 10xgraph 2.0"):
+        create_openai_file_search_tool(["file-1"])

@@ -93,16 +93,25 @@ async def call_llm(
         call = _call_openai_chat
     else:
         call = _call_openai_responses
-    return await call(
-        client,
-        model,
-        prompt,
-        system_prompt=system_prompt,
-        max_tokens=max_tokens,
-        temperature=temperature,
-        json_mode=json_mode,
-        **llm_kwargs,
-    )
+    try:
+        return await call(
+            client,
+            model,
+            prompt,
+            system_prompt=system_prompt,
+            max_tokens=max_tokens,
+            temperature=temperature,
+            json_mode=json_mode,
+            **llm_kwargs,
+        )
+    finally:
+        # The client was made for this call alone; close it so its connection pool is freed.
+        # A caller's own ``http_client`` is theirs and shared: the SDK close would close it.
+        if not llm_kwargs.get("http_client"):
+            try:
+                await (client.aio.aclose() if provider == "google" else client.close())
+            except Exception:
+                logger.debug("LLM client not closed", exc_info=True)
 
 
 @functools.cache
