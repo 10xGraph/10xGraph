@@ -10,7 +10,6 @@ import pytest
 
 from tenxgraph.qa.evaluation import AgentEvaluator, EvalCase, EvalConfig, EvalSet
 from tenxgraph.qa.evaluation.collectors import TrajectoryCollector
-from tenxgraph.utils.callbacks import CallbackManager
 
 
 def _set(n=1):
@@ -45,12 +44,13 @@ async def test_config_parallel_and_max_concurrency_are_used():
 
 
 @pytest.mark.asyncio
-async def test_evaluate_file_binds_the_collector_callbacks():
+async def test_evaluate_file_leaves_the_shared_container_alone():
     graph = MagicMock()
     with (
         patch.object(AgentEvaluator, "_load_graph", return_value=graph),
         patch.object(AgentEvaluator, "evaluate", new_callable=AsyncMock),
     ):
         await AgentEvaluator.evaluate_file("x.module", "set.json")
-    bind = graph._state_graph._container.bind_instance
-    assert bind.call_args.args[0] is CallbackManager
+    # Callbacks are scoped to the task that runs a case, not bound into the graph's container,
+    # where every parallel case would overwrite the previous one.
+    graph._state_graph._container.bind_instance.assert_not_called()

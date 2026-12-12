@@ -12,6 +12,7 @@ from tenxgraph.storage.checkpointer import BaseCheckpointer
 from tenxgraph.storage.store import BaseStore
 from tenxgraph.utils import END, START, CallbackManager
 from tenxgraph.utils.background_task_manager import BackgroundTaskManager
+from tenxgraph.utils.callbacks import current_callback_manager
 from tenxgraph.utils.id_generator import BaseIDGenerator, DefaultIDGenerator
 
 from .agent import Agent
@@ -597,10 +598,11 @@ class StateGraph[StateT: AgentState]:
 
         media_policy = media_policy or MediaFetchPolicy()
         self._container.bind_instance(MediaFetchPolicy, media_policy, allow_concrete=True)
-        self._container.bind_instance(
+        # A factory over the task-scoped manager, so two tasks running this graph
+        # concurrently each report to their own manager (see evaluator's parallel path).
+        self._container.bind_factory(
             CallbackManager,
-            callback_manager,
-            allow_concrete=True,
+            lambda: current_callback_manager() or callback_manager,
         )
         self._container.bind_instance(StateGraph, self)
 
