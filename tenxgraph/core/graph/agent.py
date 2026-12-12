@@ -31,6 +31,16 @@ if TYPE_CHECKING:
 logger = logging.getLogger("tenxgraph.agent")
 
 
+def _validate_graph_kwargs(kwargs: dict[str, Any]) -> None:
+    """Keep graph configuration out of provider-specific keyword arguments."""
+    graph_kwargs = sorted({"media_store", "checkpointer", "store"} & kwargs.keys())
+    if graph_kwargs:
+        raise TypeError(
+            f"Graph configuration {', '.join(graph_kwargs)} must be passed to compile(), "
+            "not the Agent constructor."
+        )
+
+
 class Agent(
     AgentExecutionMixin,
     AgentAnthropicMixin,
@@ -296,6 +306,8 @@ class Agent(
             )
             ```
         """
+        _validate_graph_kwargs(kwargs)
+
         # One model is resolved by the same rules as a registry entry, so a single model and
         # a registry share one path. A registry's entries are resolved once, here.
         self.model_config_key = model_config_key

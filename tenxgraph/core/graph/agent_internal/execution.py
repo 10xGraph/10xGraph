@@ -995,9 +995,10 @@ class AgentExecutionMixin:
         # audio, video, or documents — so we remove them.  This handles the
         # case where a multimodal agent earlier in the graph added media to
         # the shared state and a downstream text-only agent inherits it.
+        node_name = config.get("_node_name", "unknown")
         multimodal_config = getattr(self, "multimodal_config", None)
         if multimodal_config is None:
-            messages = strip_media_blocks(messages)
+            messages = strip_media_blocks(messages, agent_name=node_name)
 
         is_stream = config.get("is_stream", False)
 
@@ -1009,8 +1010,6 @@ class AgentExecutionMixin:
         )
         from tenxgraph.runtime.publisher.publish import publish_event
         from tenxgraph.runtime.publisher.trace_context import llm_span, use_trace_span
-
-        node_name = config.get("_node_name", "unknown")
 
         # Collect LLM request parameters from llm_kwargs (temperature, max_tokens, etc.)
         _REQUEST_PARAM_KEYS = (

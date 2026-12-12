@@ -39,6 +39,8 @@ From `1.0.0` on, `10xgraph`, `10xgraph-api` and `10xgraph-client` are versioned 
 
 ### Fixed
 
+- Text-only agents warn when media parts are discarded, and Agent / ReactAgent reject graph-only
+  constructor options with guidance to pass them to compile().
 - OpenAI Responses streaming: the final message carries `model`, `response_id` and `finish_reason`, as the non-stream path does.
 - Anthropic streaming keeps the input and cache token counts from `message_start`, and keeps `server_tool_use` blocks and server tool results in the final message.
 - Gemini inline media (images, audio, video) no longer fails with a validation error: the SDK returns raw bytes, which are now base64-encoded into the media block, on stream and non-stream paths.

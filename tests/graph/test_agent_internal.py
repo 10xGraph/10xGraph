@@ -1704,7 +1704,7 @@ class TestExecute:
         agent._build_memory_block = AsyncMock(return_value=None)
 
         with patch("tenxgraph.core.graph.agent_internal.execution.convert_messages", return_value=[{"role": "user", "content": "hi"}]), \
-             patch("tenxgraph.core.graph.agent_internal.execution.strip_media_blocks", side_effect=lambda msgs: msgs), \
+             patch("tenxgraph.core.graph.agent_internal.execution.strip_media_blocks", side_effect=lambda msgs, **kwargs: msgs), \
              patch("tenxgraph.runtime.publisher.publish.publish_event") as mock_publish, \
              patch("tenxgraph.core.graph.agent_internal.execution.ModelResponseConverter") as mock_converter:
 
@@ -1740,7 +1740,7 @@ class TestExecute:
         )
         agent._build_memory_block = AsyncMock(return_value="memory " + hostile)
 
-        with patch("tenxgraph.core.graph.agent_internal.execution.strip_media_blocks", side_effect=lambda msgs: msgs), \
+        with patch("tenxgraph.core.graph.agent_internal.execution.strip_media_blocks", side_effect=lambda msgs, **kwargs: msgs), \
              patch("tenxgraph.runtime.publisher.publish.publish_event"), \
              patch("tenxgraph.core.graph.agent_internal.execution.ModelResponseConverter"):
             await agent.execute(state, {"_node_name": "AGENT"})
@@ -1763,7 +1763,7 @@ class TestExecute:
         agent._build_memory_block = AsyncMock(return_value=None)
 
         with patch("tenxgraph.core.graph.agent_internal.execution.convert_messages", return_value=[]), \
-             patch("tenxgraph.core.graph.agent_internal.execution.strip_media_blocks", side_effect=lambda msgs: msgs), \
+             patch("tenxgraph.core.graph.agent_internal.execution.strip_media_blocks", side_effect=lambda msgs, **kwargs: msgs), \
              patch("tenxgraph.runtime.publisher.publish.publish_event") as mock_publish, \
              patch("tenxgraph.core.graph.agent_internal.execution.ModelResponseConverter") as mock_converter:
 
@@ -1816,7 +1816,7 @@ class TestExecute:
         agent._build_memory_block = AsyncMock(return_value=None)
         base = "tenxgraph.core.graph.agent_internal.execution"
         with patch(f"{base}.convert_messages", return_value=[]), \
-             patch(f"{base}.strip_media_blocks", side_effect=lambda msgs: msgs), \
+             patch(f"{base}.strip_media_blocks", side_effect=lambda msgs, **kwargs: msgs), \
              patch("tenxgraph.runtime.publisher.publish.publish_event"), \
              patch(f"{base}.ModelResponseConverter") as mock_converter, \
              patch(f"{base}.metrics") as mock_metrics:
@@ -1855,7 +1855,7 @@ class TestExecute:
         agent._build_memory_block = AsyncMock(return_value=None)
         base = "tenxgraph.core.graph.agent_internal.execution"
         with patch(f"{base}.convert_messages", return_value=[]), \
-             patch(f"{base}.strip_media_blocks", side_effect=lambda msgs: msgs), \
+             patch(f"{base}.strip_media_blocks", side_effect=lambda msgs, **kwargs: msgs), \
              patch("tenxgraph.runtime.publisher.publish.publish_event"), \
              patch(f"{base}.metrics") as m:
             with pytest.raises(RuntimeError):
@@ -1891,7 +1891,7 @@ class TestExecute:
         agent._build_memory_block = AsyncMock(return_value=None)
         base = "tenxgraph.core.graph.agent_internal.execution"
         with patch(f"{base}.convert_messages", return_value=[]), \
-             patch(f"{base}.strip_media_blocks", side_effect=lambda msgs: msgs), \
+             patch(f"{base}.strip_media_blocks", side_effect=lambda msgs, **kwargs: msgs), \
              patch("tenxgraph.runtime.publisher.publish.publish_event"), \
              patch(f"{base}.ModelResponseConverter"), \
              patch(f"{base}.metrics") as m:
@@ -1917,7 +1917,7 @@ class TestExecute:
 
         strip_called = []
 
-        def tracking_strip(msgs):
+        def tracking_strip(msgs, **kwargs):
             strip_called.append(True)
             return msgs
 
@@ -1951,7 +1951,7 @@ class TestExecute:
         agent._build_memory_block = AsyncMock(return_value=None)
 
         with patch("tenxgraph.core.graph.agent_internal.execution.convert_messages", return_value=[]), \
-             patch("tenxgraph.core.graph.agent_internal.execution.strip_media_blocks", side_effect=lambda msgs: msgs), \
+             patch("tenxgraph.core.graph.agent_internal.execution.strip_media_blocks", side_effect=lambda msgs, **kwargs: msgs), \
              patch("tenxgraph.runtime.publisher.publish.publish_event"), \
              patch("tenxgraph.core.graph.agent_internal.execution.ModelResponseConverter"):
 
@@ -2550,7 +2550,7 @@ class TestLlmSpanClosed:
             return_value=[{"role": "user", "content": "hi"}],
         ), patch(
             "tenxgraph.core.graph.agent_internal.execution.strip_media_blocks",
-            side_effect=lambda msgs: msgs,
+            side_effect=lambda msgs, **kwargs: msgs,
         ), patch(
             "tenxgraph.runtime.publisher.publish.publish_event", side_effect=record
         ), patch("tenxgraph.core.graph.agent_internal.execution.ModelResponseConverter"):
