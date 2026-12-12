@@ -152,12 +152,30 @@ class GraphEngine(GraphRunMixin):
         publish_event(event)
 
         result = RunResult(state)
+        completed_sent = False
+
+        def publish_completed() -> None:
+            nonlocal completed_sent
+            if completed_sent:
+                return
+            completed_sent = True
+            result.token_usage = calculate_token_usage(result.messages)
+            result.time_taken = time.time() - start_time
+            _set_run_end(event, EventType.END, "run.completed", result)
+            event.metadata.update({"time_taken": result.time_taken, **result.token_usage})
+            event.data["messages"] = result.messages
+            mirror_last_message(event, result.messages)
+            event.content_type = [ContentType.STATE, ContentType.MESSAGE]
+            publish_event(event)
+
         try:
             # Apply a resume, then fire on_graph_start before execution begins. Inside the
             # try: a refused resume still ends the run with run.failed.
             state, config = await self._start_run(state, input_data, config)
             result.state = state
-            async with aclosing(self._loop(result, input_data, config, streaming)) as chunks:
+            async with aclosing(
+                self._loop(result, input_data, config, streaming, publish_completed)
+            ) as chunks:
                 async for chunk in chunks:
                     yield chunk
             result.token_usage = calculate_token_usage(result.messages)
@@ -173,12 +191,7 @@ class GraphEngine(GraphRunMixin):
                 result.time_taken,
             )
             if not state.is_interrupted():
-                _set_run_end(event, EventType.END, "run.completed", result)
-                event.metadata.update({"time_taken": result.time_taken, **result.token_usage})
-                event.data["messages"] = result.messages
-                mirror_last_message(event, result.messages)
-                event.content_type = [ContentType.STATE, ContentType.MESSAGE]
-                publish_event(event)
+                publish_completed()
             yield result
         except asyncio.CancelledError:
             logger.info(
@@ -241,6 +254,7 @@ class GraphEngine(GraphRunMixin):
         input_data: dict[str, Any],
         config: dict[str, Any],
         streaming: bool,
+        publish_completed: Callable[[], None],
     ) -> AsyncGenerator[StreamChunk]:
         """The step loop. Keeps ``run.state`` and ``run.messages`` current at every exit.
 
@@ -258,9 +272,6 @@ class GraphEngine(GraphRunMixin):
             if message.message_id not in seen:
                 seen.add(message.message_id)
                 messages.append(message)
-                if streaming:
-                    meta = {"status": "invoking_graph", "reason": "initial human message"}
-                    yield _chunk(config, StreamEvent.MESSAGE, message=message, metadata=meta)
 
         current_node, step = self._start_node(state, config)
         lifecycle_context = GraphLifecycleContext(config=public_config(config))
@@ -288,10 +299,15 @@ class GraphEngine(GraphRunMixin):
         # The node's result from the moment it arrives until ``_advance`` moved past the node:
         # a cancel in that window must not save the run at the node that already finished.
         done: NodeResult | None = None
+        paused_after = False
+        paused_or_stopped = False
         stopped = "Graph execution stopped by request"
-        if streaming:
-            yield note("invoking_graph")
         try:
+            if streaming:
+                for message in messages:
+                    meta = {"status": "invoking_graph", "reason": "initial human message"}
+                    yield _chunk(config, StreamEvent.MESSAGE, message=message, metadata=meta)
+                yield note("invoking_graph")
             while current_node != END and step < max_steps:
                 logger.debug("Step %d of %d: entering node '%s'", step, max_steps, current_node)
                 # The one remote stop read per step. It runs after the previous step's save, so
@@ -299,6 +315,7 @@ class GraphEngine(GraphRunMixin):
                 if await check_stop_requested(
                     state, current_node, messages, config, last_save=last_save
                 ):
+                    paused_or_stopped = True
                     if streaming:
                         yield note("invoking_node", reason=stopped)
                     return
@@ -307,6 +324,7 @@ class GraphEngine(GraphRunMixin):
                 if await self._interrupt_before(
                     current_node, state, config, messages[persisted_upto:], last_save
                 ):
+                    paused_or_stopped = True
                     if streaming:
                         reason = "Graph execution interrupted before node execution"
                         yield note("invoking_node", reason=reason, pause="before")
@@ -339,6 +357,7 @@ class GraphEngine(GraphRunMixin):
                         messages[persisted_upto:],
                         last_save,
                     )
+                    paused_or_stopped = True
                     if streaming:
                         yield note(
                             "interrupted",
@@ -349,6 +368,7 @@ class GraphEngine(GraphRunMixin):
                     return
                 except GraphStopRequested:
                     await self._stop_mid_node(current_node, state, config, messages, last_save)
+                    paused_or_stopped = True
                     if streaming:
                         yield note("invoking_node", reason=stopped)
                     return
@@ -385,6 +405,7 @@ class GraphEngine(GraphRunMixin):
                         last_save=last_save,
                     )
                     messages.extend(result.remote_calls)
+                    paused_or_stopped = True
                     if streaming:
                         reason = "Remote tool call - graph interrupted"
                         yield note("node_invoked", reason=reason, pause="remote_tool")
@@ -401,6 +422,7 @@ class GraphEngine(GraphRunMixin):
                     last_save=last_save,
                     remote=False,
                 ):
+                    paused_or_stopped = True
                     if streaming:
                         yield note("node_invoked", reason=stopped)
                     return
@@ -413,9 +435,10 @@ class GraphEngine(GraphRunMixin):
                     messages[persisted_upto:],
                     last_save,
                 )
+                pause_chunk = None
                 if paused_after and streaming:
                     reason = "Graph execution interrupted after node execution"
-                    yield note("node_invoked", reason=reason, pause="after")
+                    pause_chunk = note("node_invoked", reason=reason, pause="after")
 
                 current_node, step, persisted_upto = await self._advance(
                     current_node,
@@ -428,6 +451,8 @@ class GraphEngine(GraphRunMixin):
                     last_save,
                 )
                 done = None
+                if pause_chunk is not None:
+                    yield pause_chunk
                 if streaming:
                     yield note("node_invoked", state=state)
                 if paused_after:
@@ -462,6 +487,10 @@ class GraphEngine(GraphRunMixin):
             # closed by its consumer (GeneratorExit at a yield): save the thread as
             # INTERRUPTED so the next run can use it, then let it go on. Nothing is yielded
             # here, so awaiting during aclose() is allowed.
+            # An interrupt-after pause was already saved before its notification.
+            # Closing the stream must not replace it with a cancelled/completed run.
+            if paused_or_stopped or (paused_after and done is None):
+                raise
             resume_at: str | None = None
             if current_node == END:
                 resume_at = END  # every node ran; only the completed save was left
@@ -472,7 +501,13 @@ class GraphEngine(GraphRunMixin):
                 if state.execution_meta.step == step:
                     resume_at = node_after(current_node, done.next_node, state, self.edges)
             await finalize_cancelled_run(
-                state, config, messages, current_node, last_save=last_save, resume_at=resume_at
+                state,
+                config,
+                messages,
+                current_node,
+                last_save=last_save,
+                resume_at=resume_at,
+                on_completed=publish_completed,
             )
             raise
         except Exception as e:

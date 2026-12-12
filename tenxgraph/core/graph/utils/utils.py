@@ -431,7 +431,7 @@ async def load_or_create_state[StateT: AgentState](  # noqa: PLR0912, PLR0915
 
             # Reset execution if graph previously completed (current_node == END)
             # This allows multi-turn conversations to continue from a completed state
-            if existing_state.execution_meta.current_node == END:
+            if meta.current_node == END and not meta.is_interrupted():
                 logger.debug(
                     "Resetting completed state for multi-turn continuation (was at END, step=%d)",
                     existing_state.execution_meta.step,
