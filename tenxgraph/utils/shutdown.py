@@ -75,7 +75,12 @@ class DelayedKeyboardInterrupt:
         if self._sig is not None:
             signal_name = SIGNAL_NAMES.get(self._sig, str(self._sig))
             logger.info("Processing delayed %s signal", signal_name)
-            self._old_signal_handlers[self._sig](self._sig, self._frame)
+            old = self._old_signal_handlers[self._sig]
+            if callable(old):  # not SIG_DFL, SIG_IGN or None
+                old(self._sig, self._frame)
+            elif old == signal.SIG_DFL:
+                # Default action: re-raise the signal now that the section is done.
+                signal.raise_signal(self._sig)
 
         return False  # Don't suppress exceptions
 
@@ -156,6 +161,7 @@ class GracefulShutdownManager:
         self.shutdown_requested = False
         self.shutdown_timeout = shutdown_timeout
         self._original_handlers: dict[int, Any] = {}
+        self._loop: asyncio.AbstractEventLoop | None = None
         self._shutdown_callbacks: list[Callable] = []
 
     def register_signal_handlers(self, loop: asyncio.AbstractEventLoop | None = None):
@@ -177,6 +183,7 @@ class GracefulShutdownManager:
             except RuntimeError:
                 loop = asyncio.get_event_loop()
 
+        self._loop = loop
         for sig in (signal.SIGINT, signal.SIGTERM):
             try:
                 # Store original handler
@@ -202,7 +209,10 @@ class GracefulShutdownManager:
         """
         for sig, handler in self._original_handlers.items():
             try:
-                signal.signal(sig, handler)
+                if self._loop is not None:
+                    self._loop.remove_signal_handler(sig)  # drop the loop's handler first
+                if handler is not None:  # None: a handler not installed from Python
+                    signal.signal(sig, handler)
                 logger.debug("Restored original handler for %s", SIGNAL_NAMES.get(sig, str(sig)))
             except (ValueError, OSError) as e:
                 logger.warning(
@@ -286,7 +296,8 @@ def setup_exception_handler(loop: asyncio.AbstractEventLoop):
 
         # Suppress OSError with invalid handle (Windows bug)
         if (
-            isinstance(exception, OSError) and exception.winerror == WINDOWS_INVALID_HANDLE_ERROR  # type: ignore[attr-defined]
+            isinstance(exception, OSError)
+            and getattr(exception, "winerror", None) == WINDOWS_INVALID_HANDLE_ERROR
         ):
             logger.debug("Suppressing OSError (invalid handle) during shutdown")
             return

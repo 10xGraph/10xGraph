@@ -40,8 +40,42 @@ From `1.0.0` on, `10xgraph`, `10xgraph-api` and `10xgraph-client` are versioned 
 ### Fixed
 
 - Resuming a run directly at a ToolNode discovers pending MCP tools without a prior model step.
+- OpenAI Responses streaming: the final message carries `model`, `response_id` and `finish_reason`, as the non-stream path does.
+- Anthropic streaming keeps the input and cache token counts from `message_start`, and keeps `server_tool_use` blocks and server tool results in the final message.
+- Gemini inline media (images, audio, video) no longer fails with a validation error: the SDK returns raw bytes, which are now base64-encoded into the media block, on stream and non-stream paths.
+- `call_llm` closes the client it creates (a caller-supplied `http_client` stays open).
+- `BackgroundTaskManager.wait_for_all(timeout=...)` no longer cancels the tasks on timeout, so a slow memory write is not lost.
+- `sync_data` trims its own copy of the state, not the caller's.
+- `JsonFormatter` logs the masked traceback from `SecretRedactionFilter`, and LLM error events redact the run's `UserCredential`.
+- Buffered publishers (Kafka, Redis, RabbitMQ) no longer lose an event that arrives while the worker stops; `close` gives up after three rounds and counts the dropped events.
+- `LocalFileMediaStore.delete` takes the metadata lock, so a concurrent metadata update cannot bring the sidecar back.
+- `PgVectorStore` metadata filters with a NUL character or a lone surrogate raise `FilterError` instead of a database error.
+- LiveAgent: tool results from `ToolResult` are unwrapped for the model, `all_tools` gets the run config, a failed reconnect clears the active client, and `on_graph_end` runs after the final save.
+- `PlanActReflectAgent` runs exactly `max_iterations` cycles (it ran one more). A second `compile()` of `SwarmAgent` no longer adds an extra TOOL node.
+- Evaluation: `EvalConfig.timeout` takes effect per case (default 300 s, so a longer case now fails as timed out); `evaluate_file` attaches the trajectory collector; a `UserSimulator` scenario without goals runs all its turns; JUnit output stays valid XML with control characters.
+- `tenxgraph.utils.shutdown`: a delayed signal with the default handler is re-raised instead of failing, `winerror` is read safely on Linux, and unregistering signal handlers works on the event loop.
+- EXACT trajectory matching now penalizes unexpected tool calls and node visits, using
+  the longer sequence length as the denominator. Existing evaluation suites may receive
+  lower scores: two matching steps followed by one extra step now score 2/3 instead of 1.0.
+- Evaluation now honors `EvalConfig.parallel` and `EvalConfig.max_concurrency` unless
+  explicitly overridden. Configurations with `parallel=True` now run cases concurrently.
 - Error callbacks that return `None` no longer discard a recovery message. The last callback
   to return a `Message` determines the recovery value.
+- `PgCheckpointer` message reads, lists, deletes, and metadata updates now require a
+  `user_id`, the same way state writes do. A config with only `thread_id` used to run the
+  query with user isolation off.
+- Timestamped evaluation reports use an eight-character run suffix to avoid overwriting
+  reports created in the same second.
+
+### Deprecated
+
+- `ConsolePublisher` options `format`, `include_timestamp` and `indent` emit a `DeprecationWarning` when passed. They were stored but never used. Removed in 2.0.
+- `create_openai_file_search_tool` emits a `DeprecationWarning`. It ignores `file_ids` and always sends an empty `vector_store_ids`, so it does not work. Build the `file_search` tool dict with your vector store ids yourself. Removed in 2.0.
+- `BaseAgent.__init__` parameters `provider`, `extra_messages`, `client`, `base_url`, `trim_context` and `tools_tags` emit a `DeprecationWarning` when a direct `BaseAgent` subclass passes them. They were accepted and ignored. `Agent` is unaffected. Removed in 2.0.
+- `AgentChangedEvent` emits a `DeprecationWarning` when constructed in Python. The server never emits it; the `agent_changed` wire event stays for the TypeScript client. Removed in 2.0.
+- Registering a callback for `InvocationType.INPUT_VALIDATION` emits a `DeprecationWarning`. Nothing fires that type, so the callback never runs. Removed in 2.0.
+
+---
 
 ## [1.1.0rc2] - 2026-12-08
 

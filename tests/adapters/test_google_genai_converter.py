@@ -531,3 +531,50 @@ async def test_blocked_prompt_keeps_raw_and_usages():
     assert "sdk_http_response" not in message.raw
     assert message.usages.prompt_tokens == 7
     json.dumps(message.model_dump(mode="json"))
+
+
+class TestInlineBytesMedia:
+    """Real google-genai SDK parts carry inline media as raw bytes."""
+
+    PNG = b"\x89PNG\r\n\x1a\n" + b"\x00\x01\x02" * 8
+
+    def _response(self):
+        from google.genai import types
+
+        part = types.Part.from_bytes(data=self.PNG, mime_type="image/png")
+        return types.GenerateContentResponse(
+            candidates=[types.Candidate(content=types.Content(role="model", parts=[part]))]
+        )
+
+    @staticmethod
+    def _images(message):
+        from tenxgraph.core.state.message_block import ImageBlock
+
+        return [b for b in message.content if isinstance(b, ImageBlock)]
+
+    @pytest.mark.asyncio
+    async def test_non_stream_bytes_are_base64_encoded(self):
+        import base64
+
+        message = await GoogleGenAIConverter().convert_response(self._response())
+        images = self._images(message)
+        assert len(images) == 1
+        assert images[0].media.data_base64 == base64.b64encode(self.PNG).decode()
+        assert images[0].media.mime_type == "image/png"
+
+    @pytest.mark.asyncio
+    async def test_stream_bytes_are_base64_encoded(self):
+        import base64
+
+        async def stream():
+            yield self._response()
+
+        messages = [
+            m
+            async for m in GoogleGenAIConverter().convert_streaming_response(
+                {}, "node", stream(), None
+            )
+        ]
+        images = [i for m in messages for i in self._images(m)]
+        assert images
+        assert images[0].media.data_base64 == base64.b64encode(self.PNG).decode()

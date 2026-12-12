@@ -40,6 +40,8 @@ DEFAULT_FLUSH_INTERVAL_MS = 20
 DEFAULT_QUEUE_SIZE = 2048
 # At most one "queue full" warning per publisher in this many seconds.
 DROP_WARNING_INTERVAL = 10.0
+# Flush-and-stop rounds ``stop_buffer`` makes while events keep arriving.
+STOP_ROUNDS = 3
 
 
 def _setting(config: dict[str, Any], key: str, default: float) -> float:
@@ -120,14 +122,33 @@ class BufferedPublisher(BasePublisher):
         Called by the subclass ``close`` and before a sync ``invoke``/``stream`` closes its
         event loop, so no pending worker task is left behind on a closed loop.
         """
-        try:
-            await self.flush()
-        finally:
-            worker, self._worker = self._worker, None
-            if worker is not None and worker.get_loop() is asyncio.get_running_loop():
-                worker.cancel()
-                with contextlib.suppress(asyncio.CancelledError):
-                    await worker
+        # An event can arrive while the worker is being cancelled (and start a new worker):
+        # go again, a few rounds at most so a producer that never stops cannot hang ``close``.
+        for _ in range(STOP_ROUNDS):
+            try:
+                await self.flush()
+            finally:
+                worker, self._worker = self._worker, None
+                if worker is not None and worker.get_loop() is asyncio.get_running_loop():
+                    worker.cancel()
+                    with contextlib.suppress(asyncio.CancelledError):
+                        await worker
+            if not self._queue and self._worker is None:
+                return
+        worker, self._worker = self._worker, None
+        if worker is not None and worker.get_loop() is asyncio.get_running_loop():
+            worker.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await worker
+        lost = len(self._queue)
+        self._queue.clear()
+        if lost:
+            logger.warning(
+                "%s stopped with %d events still arriving; dropped", type(self).__name__, lost
+            )
+            metrics.counter("tenxgraph.publish.dropped").inc(
+                lost, {"publisher": type(self).__name__}
+            )
 
     def _bind(self, loop: asyncio.AbstractEventLoop) -> None:
         """Make the signals and the lock for ``loop`` when it is not the current one."""

@@ -393,6 +393,11 @@ class SwarmAgent[StateT: AgentState](_PrebuiltGraph[StateT]):
 
         self._members = members
         self._entry = entry
+        # Members with regular (non-handoff) tools, recorded before handoff tools are injected
+        # into every member's ToolNode, so a second compile() sees the same answer.
+        self._has_regular_tools: dict[str, bool] = {
+            name: cfg.agent.get_tool_node() is not None for name, cfg in members.items()
+        }
 
         # Graph infra
         self._state = state
@@ -471,12 +476,6 @@ class SwarmAgent[StateT: AgentState](_PrebuiltGraph[StateT]):
 
         all_names = list(self._members.keys())
 
-        # Record which members have regular (non-handoff) tools BEFORE handoff
-        # injection, so we know whether a TOOL node is needed.
-        has_regular_tools: dict[str, bool] = {
-            name: cfg.agent.get_tool_node() is not None for name, cfg in self._members.items()
-        }
-
         # Inject handoff tools and register member nodes.
         for name, cfg in self._members.items():
             self._inject_handoff_tools(name)
@@ -487,7 +486,7 @@ class SwarmAgent[StateT: AgentState](_PrebuiltGraph[StateT]):
             allowed_targets = self._resolve_targets(name)
 
             tool_node_name: str | None = None
-            if has_regular_tools[name]:
+            if self._has_regular_tools[name]:
                 # Register the member's ToolNode (now contains both regular and
                 # handoff tools) as a dedicated graph node and loop it back.
                 tool_node_name = f"{name}_TOOL"

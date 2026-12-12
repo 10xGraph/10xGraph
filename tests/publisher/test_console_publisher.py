@@ -707,3 +707,18 @@ class TestConsolePublisherEdgeCases:
         # Test with float indent
         publisher4 = ConsolePublisher({"indent": 2.5})
         assert publisher4.indent == 2.5
+
+
+class TestConsolePublisherDeprecatedOptions:
+    @pytest.mark.parametrize("key,value", [("format", "json"), ("include_timestamp", True), ("indent", 2)])
+    def test_warns_when_passed(self, key, value):
+        with pytest.warns(DeprecationWarning, match=key):
+            ConsolePublisher({key: value})
+
+    def test_silent_otherwise(self):
+        import warnings
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            ConsolePublisher()
+            ConsolePublisher({"use_logger": True})
