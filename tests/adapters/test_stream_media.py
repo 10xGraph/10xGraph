@@ -139,3 +139,73 @@ async def test_openai_final_joins_audio_deltas(first_data, second_data, expected
     assert [block.type for m in messages[:-1] for block in m.content] == [
         "audio", "image", "audio"
     ]
+
+
+@pytest.mark.asyncio
+async def test_openai_invalid_audio_does_not_discard_streamed_image(caplog):
+    chat = pytest.importorskip("openai.types.chat")
+
+    def chunk(delta):
+        return chat.ChatCompletionChunk.model_validate(
+            {
+                "id": "chatcmpl-malformed-audio",
+                "created": 0,
+                "model": "gpt-4o",
+                "object": "chat.completion.chunk",
+                "choices": [{"index": 0, "delta": delta, "finish_reason": None}],
+            }
+        )
+
+    chunks = [
+        chunk({"audio": {"data": "YQ=="}}),
+        chunk({"images": [{"url": "https://example.test/image.png"}]}),
+        chunk({"audio": {"data": "not-base64!"}}),
+    ]
+    messages = [
+        m async for m in OpenAIConverter().convert_streaming_response({}, "n", _stream(chunks))
+    ]
+    final = messages[-1]
+    assert final.delta is False
+    assert [block.type for block in final.content] == ["image"]
+    streamed_images = [
+        block for message in messages[:-1] for block in message.content
+        if block.type == "image"
+    ]
+    assert len(streamed_images) == 1
+    assert final.content[0].model_dump() == streamed_images[0].model_dump()
+    assert "Invalid base64 in streamed audio" in caplog.text
+
+
+def test_audio_accumulator_accepts_mapping_fields_without_delta_block():
+    from types import SimpleNamespace
+
+    from tenxgraph.runtime.adapters.llm.openai_converter import _StreamMediaAccumulator
+
+    accumulator = _StreamMediaAccumulator()
+    accumulator.add_audio_delta(SimpleNamespace(audio={"transcript": "hello "}))
+    accumulator.add_audio_delta(SimpleNamespace(audio={"data": "YQ==", "transcript": "world"}))
+    accumulator.add_audio_delta(SimpleNamespace(audio={"data": "Yg=="}))
+
+    blocks = accumulator.finish(OpenAIConverter())
+    assert len(blocks) == 1
+    assert blocks[0].type == "audio"
+    assert blocks[0].media.data_base64 == "YWI="
+    assert blocks[0].transcript == "hello world"
+
+
+def test_audio_accumulator_retains_images_when_audio_conversion_fails(monkeypatch):
+    from types import SimpleNamespace
+
+    from tenxgraph.core.state import Message
+    from tenxgraph.runtime.adapters.llm.openai_converter import _StreamMediaAccumulator
+
+    converter = OpenAIConverter()
+    images = converter._extract_image_blocks([{"url": "https://example.test/image.png"}])
+    assert len(images) == 1
+    accumulator = _StreamMediaAccumulator()
+    accumulator.add_message(Message(role="assistant", content=images))
+    accumulator.add_audio_delta(SimpleNamespace(audio={"data": "YQ=="}))
+    monkeypatch.setattr(converter, "_extract_audio_block", lambda audio: None)
+
+    blocks = accumulator.finish(converter)
+    assert blocks == images
