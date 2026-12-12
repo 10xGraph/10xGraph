@@ -28,7 +28,7 @@ from tenxgraph.qa.evaluation.eval_result import (
     EvalReport,
 )
 from tenxgraph.qa.evaluation.execution.result import ExecutionResult, NodeResponseData
-from tenxgraph.utils.callbacks import CallbackManager
+from tenxgraph.utils.callbacks import use_callback_manager
 
 
 if TYPE_CHECKING:
@@ -592,12 +592,15 @@ class AgentEvaluator:
             collector.reset()
 
             graph = self.graph
-            if collector_override is not None:
-                _, local_mgr = make_trajectory_callback(collector_override, config=config)
-                graph._state_graph._container.bind_instance(CallbackManager, local_mgr)
+            _, local_mgr = make_trajectory_callback(collector, config=config)
 
-            # Run all conversation turns and accumulate results
-            result = await self._run_conversation_turns(case, collector, graph, config, start_time)
+            # Run all conversation turns and accumulate results. The manager is scoped to
+            # this task, so parallel cases sharing one compiled graph never overwrite each
+            # other's callback binding.
+            with use_callback_manager(local_mgr):
+                result = await self._run_conversation_turns(
+                    case, collector, graph, config, start_time
+                )
             if isinstance(result, EvalCaseResult):
                 return result  # turn raised an exception — failure already built
             execution, turn_results = result
@@ -714,13 +717,11 @@ class AgentEvaluator:
         """
         graph = cls._load_graph(agent_module)
         config = cls._load_config(config_file) if config_file else None
-        from tenxgraph.qa.evaluation.collectors import TrajectoryCollector, make_trajectory_callback
+        from tenxgraph.qa.evaluation.collectors import TrajectoryCollector
 
+        # Each case scopes this collector's manager to its own task, so the graph's
+        # compile-time manager is left in place for anything outside the evaluation.
         collector = TrajectoryCollector(capture_all_events=True)
-        _, callback_mgr = make_trajectory_callback(collector)
-        # The loaded graph is already compiled: bind the collector's manager into its container,
-        # where each run looks the CallbackManager up.
-        graph._state_graph._container.bind_instance(CallbackManager, callback_mgr)
         evaluator = cls(graph, collector, config)
         return await evaluator.evaluate(eval_file)
 
