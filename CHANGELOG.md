@@ -66,6 +66,9 @@ From `1.0.0` on, `10xgraph`, `10xgraph-api` and `10xgraph-client` are versioned 
 - Timestamped evaluation reports use an eight-character run suffix to avoid overwriting
   reports created in the same second.
 
+- Preserve interrupt-after checkpoints when a consumer closes a run stream, and emit
+  exactly one terminal event for every started run, including when the stream is closed early.
+
 ### Deprecated
 
 - `ConsolePublisher` options `format`, `include_timestamp` and `indent` emit a `DeprecationWarning` when passed. They were stored but never used. Removed in 2.0.
@@ -75,9 +78,6 @@ From `1.0.0` on, `10xgraph`, `10xgraph-api` and `10xgraph-client` are versioned 
 - Registering a callback for `InvocationType.INPUT_VALIDATION` emits a `DeprecationWarning`. Nothing fires that type, so the callback never runs. Removed in 2.0.
 
 ---
-
-- Preserve interrupt-after checkpoints when a consumer closes a run stream, and emit
-  exactly one terminal event for every started run, including when the stream is closed early.
 
 ## [1.1.0rc2] - 2026-12-08
 
