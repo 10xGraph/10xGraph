@@ -1,12 +1,15 @@
 """Let 10xGraph close the graph on SIGTERM and SIGINT (opt-in).
 
 install_shutdown_signals() connects both signals to graph.aclose() on the running loop.
-Core never installs it for you. Run: python examples/graceful_shutdown/signal_helper.py
-then press Ctrl+C while the run is going.
+Core never installs it for you. Requires a POSIX event loop with add_signal_handler
+support (for example, Python inside WSL on Windows).
+Run: python examples/graceful_shutdown/signal_helper.py, then press Ctrl+C while
+the run is going. On native Windows, use explicit aclose() or async_with.py instead.
 """
 
 import asyncio
 import json
+import sys
 
 from tenxgraph.core.exceptions import GraphClosedError
 from tenxgraph.core.graph import StateGraph
@@ -22,6 +25,15 @@ async def slow_work(state: AgentState):
 
 
 async def main() -> None:
+    if sys.platform == "win32":
+        print(
+            "This signal demo requires a POSIX event loop with add_signal_handler support. "
+            "On Windows, run it with Python inside WSL. For native Windows cleanup, "
+            "use await graph.aclose() in finally or the async context manager pattern "
+            "in examples/graceful_shutdown/async_with.py."
+        )
+        return
+
     graph = StateGraph()
     graph.add_node("WORK", slow_work)
     graph.add_edge("WORK", END)
