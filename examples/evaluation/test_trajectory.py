@@ -123,8 +123,9 @@ async def test_non_llm_criteria_on_scripted_agent(scripted_app):
         user_query="Weather in NYC?",
         expected_response="The weather in NYC is sunny",
         expected_tools=[ToolCall(name="lookup")],
-        # The collector records AI-node visits only (the tool node is not listed).
-        expected_node_order=["__start__", "MAIN", "MAIN"],
+        # The collector records AI-node visits only: MAIN runs, calls the tool,
+        # then MAIN runs again (neither __start__ nor the tool node is listed).
+        expected_node_order=["MAIN", "MAIN"],
     )
     config = EvalConfig(
         criteria=CriteriaConfig(
