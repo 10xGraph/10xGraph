@@ -40,13 +40,22 @@ export GEMINI_API_KEY="..."
 
 ## Run it
 
+The signal-driven demos (`service_loop.py` and `signal_helper.py`) require a POSIX
+event loop with `add_signal_handler` support. Native Windows asyncio loops do not
+support these handlers. Run these demos with Python inside WSL on Windows;
+`signal_helper.py` prints this limitation and exits on native Windows before
+starting work or prompting for Ctrl+C.
+
+For native Windows application cleanup, use `await graph.aclose()` in a `finally`
+block or the `async with graph:` pattern in [async_with.py](async_with.py).
+
 ```bash
 python examples/graceful_shutdown/service_loop.py
 # press Ctrl+C, or from another terminal: kill -TERM <pid>
 
 python examples/graceful_shutdown/async_with.py
 
-python examples/graceful_shutdown/signal_helper.py
+python examples/graceful_shutdown/signal_helper.py  # POSIX event loop, or Python inside WSL
 # press Ctrl+C while the run is going
 ```
 
@@ -101,7 +110,7 @@ The returned dict has `runs` (`active`, `finished`, `stopped`, `cancelled`) next
 shutdown = install_shutdown_signals(graph, grace=10, stop_timeout=5, timeout=5)
 ```
 
-Call it once from the main thread inside the running loop. SIGTERM or SIGINT then starts `graph.aclose()`; later signals are ignored. It replaces the default Ctrl+C `KeyboardInterrupt` while installed, `await shutdown.wait()` returns the close stats and `shutdown.uninstall()` removes the handlers. See `signal_helper.py`.
+Call it once from the main thread inside a running POSIX event loop with `add_signal_handler` support. SIGTERM or SIGINT then starts `graph.aclose()`; later signals are ignored. It replaces the default Ctrl+C `KeyboardInterrupt` while installed, `await shutdown.wait()` returns the close stats and `shutdown.uninstall()` removes the handlers. See `signal_helper.py`.
 
 ### 5. The simple form
 
