@@ -21,9 +21,11 @@ faq:
 git clone https://github.com/10xGraph/10xGraph.git
 cd 10xGraph
 pip install "10xgraph[openai,google-genai,anthropic]"
-cp examples/.env.example .env   # fill in the keys you need
+export OPENAI_API_KEY="your-openai-api-key"
 python examples/quickstart/quickstart.py
 ```
+
+Replace `your-openai-api-key` with your OpenAI API key in your shell before running the quickstart. Never commit API keys or local `.env` files to Git.
 
 Run every example from the repository root. Each folder's README lists its extra dependencies and the provider it uses.
 

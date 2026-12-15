@@ -72,6 +72,8 @@ cython_debug/
 .env
 .env.*
 *.env
+!examples/apps/copilotkit_agui/.env.example
+!examples/apps/rag_assistant/.env.example
 
 # uv lock file
 uv.lock
