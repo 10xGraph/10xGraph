@@ -22,11 +22,13 @@ The system is generic and type-safe, supporting different callback types for dif
 invocation contexts.
 """
 
+import contextvars
 import inspect
 import logging
 import warnings
 from abc import ABC, abstractmethod
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterator
+from contextlib import contextmanager
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, TypeVar, Union, cast
 
@@ -371,6 +373,34 @@ class GraphLifecycleHook[StateT]:
         invoke/stream runs.
         """
         return None
+
+
+#: The callback manager for the task currently running a graph. A container binds
+#: ``CallbackManager`` to a factory over this, so two asyncio tasks sharing one
+#: compiled graph can each report to their own manager instead of overwriting a
+#: single container binding.
+_current_callback_manager: contextvars.ContextVar["CallbackManager | None"] = (
+    contextvars.ContextVar("tenxgraph_callback_manager", default=None)
+)
+
+
+def current_callback_manager() -> "CallbackManager | None":
+    """Return the manager scoped to the current task, or None when none is scoped."""
+    return _current_callback_manager.get()
+
+
+@contextmanager
+def use_callback_manager(manager: "CallbackManager") -> "Iterator[None]":
+    """Report the graph's callbacks to *manager* for the duration of this block.
+
+    The value lives in a ``ContextVar``, so it applies to the current task and
+    anything it starts, never to a sibling task running the same graph.
+    """
+    token = _current_callback_manager.set(manager)
+    try:
+        yield
+    finally:
+        _current_callback_manager.reset(token)
 
 
 class CallbackManager:
