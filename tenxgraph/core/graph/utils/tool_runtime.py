@@ -12,7 +12,7 @@ from contextlib import contextmanager
 from typing import Any
 
 from tenxgraph.core.exceptions import NodeError, NodeTimeoutError
-from tenxgraph.core.graph.tool_node._helpers import ToolResultPayload, generic_tool_failure
+from tenxgraph.core.graph.tool_node._helpers import generic_tool_failure
 from tenxgraph.core.graph.utils.guards import execute_with_guards, resolve_timeout
 from tenxgraph.core.graph.utils.tool_dispatch import (
     allowed_tool_names,
@@ -309,7 +309,7 @@ class ToolRuntimeMixin:
                 }
                 for key, value in updates.items():
                     setattr(state, key, value)
-                return ToolResultPayload(state, message, set(updates))
+                return {"state": state, "messages": message, "fields": sorted(updates)}
         except Exception as e:
             logger.warning(
                 "Node '%s': tool ledger entry for call %s is unreadable (%s); "
@@ -331,12 +331,17 @@ class ToolRuntimeMixin:
         try:
             if isinstance(tool_result, Message):
                 payload = {"__kind__": "message", "value": tool_result.model_dump(mode="json")}
-            elif isinstance(tool_result, ToolResultPayload):
+            elif (
+                isinstance(tool_result, dict)
+                and isinstance(tool_result.get("messages"), Message)
+                and isinstance(tool_result.get("state"), AgentState)
+                and "fields" in tool_result
+            ):
                 payload = {
                     "__kind__": "tool_result",
                     "value": tool_result["messages"].model_dump(mode="json"),
                     "state": tool_result["state"].model_dump(
-                        mode="json", include=tool_result.fields
+                        mode="json", include=set(tool_result["fields"])
                     ),
                 }
             else:

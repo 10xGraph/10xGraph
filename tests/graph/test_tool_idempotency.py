@@ -12,8 +12,12 @@ import pytest
 from pydantic import Field
 
 from tenxgraph.core.graph import ToolNode
+from tenxgraph.core.graph.utils.handler_utils import (
+    _recorded_tool_message,
+    close_unanswered_tool_calls,
+)
 from tenxgraph.core.graph.utils.tool_runner import ToolRunner
-from tenxgraph.core.state import AgentState, ToolResult
+from tenxgraph.core.state import AgentState, Message, ToolResult, ToolResultBlock
 from tenxgraph.storage.checkpointer import InMemoryCheckpointer
 from tenxgraph.storage.checkpointer.sqlite_checkpointer import SqliteCheckpointer
 
@@ -96,11 +100,12 @@ class TestReplaySkipsCompletedTool:
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
-        "text, completed", [
+        "text, completed",
+        [
             ("submitted", None),
             ("submitted", date(2026, 1, 2)),
             ("submitted\x00", date(2026, 1, 2)),
-        ]
+        ],
     )
     async def test_tool_result_replays_after_sqlite_reopens(self, tmp_path, text, completed):
         class State(AgentState):
@@ -162,3 +167,109 @@ class TestReplaySkipsCompletedTool:
 
         await cp.aput_tool_result(config, "msg_1:call_1", {"unexpected": "shape"})
         assert await handler._get_recorded_tool_result(cp, config, "msg_1:call_1") is None
+
+
+class TestToolResultLedgerEntry:
+    """A ``tool_result`` entry carries the tool message and only the state fields it set."""
+
+    @staticmethod
+    def _entry(state_patch):
+        message = Message.tool_message(
+            content=[ToolResultBlock(call_id="c1", name="submit", output="ok", status="completed")]
+        )
+        return {
+            "__kind__": "tool_result",
+            "value": message.model_dump(mode="json"),
+            "state": state_patch,
+        }
+
+    @pytest.mark.asyncio
+    async def test_round_trip_returns_plain_dict_with_state_applied(self):
+        class State(AgentState):
+            note: str = ""
+            count: int = 0
+
+        cp = InMemoryCheckpointer()
+        config = {"thread_id": "t1", "user_id": "u1"}
+        runner = ToolRunner("tools", lambda: None)
+        message = Message.tool_message(
+            content=[ToolResultBlock(call_id="c1", name="submit", output="ok", status="completed")]
+        )
+        done = State(note="set by tool", count=3)
+
+        await runner._record_tool_result(
+            cp, config, "m:c1", {"state": done, "messages": message, "fields": ["note"]}
+        )
+        stored = await cp.aget_tool_result(config, "m:c1")
+        assert stored["__kind__"] == "tool_result"
+        assert stored["state"] == {"note": "set by tool"}
+
+        current = State(note="old", count=9)
+        replay = await runner._get_recorded_tool_result(cp, config, "m:c1", current)
+        assert type(replay) is dict
+        assert replay["state"] is current
+        assert replay["fields"] == ["note"]
+        assert replay["messages"].content[0].output == "ok"
+        assert (current.note, current.count) == ("set by tool", 9)
+
+    @pytest.mark.asyncio
+    async def test_without_state_it_is_a_miss(self):
+        cp = InMemoryCheckpointer()
+        config = {"thread_id": "t1", "user_id": "u1"}
+        await cp.aput_tool_result(config, "m:c1", self._entry({"note": "x"}))
+        runner = ToolRunner("tools", lambda: None)
+        assert await runner._get_recorded_tool_result(cp, config, "m:c1", None) is None
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("patch", [{"note": "x", "nope": 1}, {"note": "x", "count": "abc"}])
+    async def test_bad_patch_is_a_miss_and_leaves_state_unchanged(self, patch, caplog):
+        class State(AgentState):
+            note: str = ""
+            count: int = 0
+
+        cp = InMemoryCheckpointer()
+        config = {"thread_id": "t1", "user_id": "u1"}
+        await cp.aput_tool_result(config, "m:c1", self._entry(patch))
+        runner = ToolRunner("tools", lambda: None)
+        state = State(note="old", count=1)
+
+        with caplog.at_level("WARNING"):
+            assert await runner._get_recorded_tool_result(cp, config, "m:c1", state) is None
+        assert "unreadable" in caplog.text
+        assert (state.note, state.count) == ("old", 1)
+
+    @pytest.mark.asyncio
+    async def test_record_failure_is_logged_not_raised(self, caplog):
+        class Broken(InMemoryCheckpointer):
+            async def aput_tool_result(self, *args, **kwargs):
+                raise RuntimeError("disk full")
+
+        message = Message.tool_message(
+            content=[ToolResultBlock(call_id="c1", name="submit", output="ok", status="completed")]
+        )
+        runner = ToolRunner("tools", lambda: None)
+        with caplog.at_level("ERROR"):
+            await runner._record_tool_result(
+                Broken(),
+                {"thread_id": "t1"},
+                "m:c1",
+                {"state": AgentState(), "messages": message, "fields": []},
+            )
+        assert "could not be recorded" in caplog.text
+
+    @pytest.mark.asyncio
+    async def test_crash_repair_uses_recorded_tool_result(self):
+        cp = InMemoryCheckpointer()
+        config = {"thread_id": "t1", "user_id": "u1"}
+        entry = self._entry({})
+        await cp.aput_tool_result(config, "c1", entry)
+
+        recorded = await _recorded_tool_message(cp, config, "c1")
+        assert recorded is not None
+        assert recorded.content[0].output == "ok"
+
+        state = AgentState(context=[assistant_call([("c1", "submit")])])
+        closing = await close_unanswered_tool_calls(state, config, [], cp)
+        assert len(closing) == 1
+        assert closing[0].content[0].output == "ok"
+        assert closing[0].content[0].is_error is False

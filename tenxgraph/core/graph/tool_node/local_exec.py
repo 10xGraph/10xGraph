@@ -24,7 +24,6 @@ from tenxgraph.utils.constants import TRUSTED_TOOL_RESULT_META
 from tenxgraph.utils.interrupt import activate as activate_interrupts
 
 from ._helpers import (
-    ToolResultPayload,
     _extract_block_meta,
     _safe_serialize,
     generic_tool_failure,
@@ -179,10 +178,10 @@ class LocalExecMixin:
                     if hasattr(state, key):
                         setattr(state, key, value)
 
-            return ToolResultPayload(
-                state=state,
-                fields=set(result.state or ()),
-                messages=Message.tool_message(
+            return {
+                "state": state,
+                "fields": sorted(result.state or ()),
+                "messages": Message.tool_message(
                     content=[
                         ToolResultBlock(
                             call_id=tool_call_id,
@@ -194,7 +193,7 @@ class LocalExecMixin:
                     ],
                     meta=meta,
                 ),
-            )
+            }
 
         if isinstance(result, Message):
             result.metadata = {**meta, **(result.metadata or {})}
