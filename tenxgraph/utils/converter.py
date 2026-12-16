@@ -61,7 +61,9 @@ _MEDIA_BLOCK_TYPES = ImageBlock | AudioBlock | VideoBlock | DocumentBlock
 _MEDIA_DICT_TYPES = {"image", "audio", "video", "document"}
 
 
-def strip_media_blocks(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def strip_media_blocks(
+    messages: list[dict[str, Any]], *, agent_name: str | None = None
+) -> list[dict[str, Any]]:
     """Remove multimodal content parts from a list of LLM message dicts.
 
     When a text-only agent receives messages that originated from a
@@ -98,7 +100,14 @@ def strip_media_blocks(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
             cleaned.append({**msg, "content": text_parts})
 
     if stripped:
-        logger.debug("Stripped %d media part(s) for a text-only agent", stripped)
+        if agent_name is None:
+            logger.debug("Stripped %d media part(s) for a text-only agent", stripped)
+        else:
+            logger.warning(
+                "Agent %s dropped %d media part(s) because multimodal_config is not configured",
+                agent_name,
+                stripped,
+            )
     return cleaned
 
 
