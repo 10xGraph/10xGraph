@@ -20,6 +20,7 @@ from tenxgraph.utils.log_safety import error_details, log_safe
 
 logger = logging.getLogger("tenxgraph.graph.tool_node")
 
+
 _STATUS_OK: set[str] = {"completed", "success", "ok", "done", "true", "1"}
 _STATUS_FAIL: set[str] = {"failed", "failure", "error", "false", "0"}
 _ERROR_TRUE: set[str] = {"true", "1", "yes", "error", "failed", "failure"}

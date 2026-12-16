@@ -525,7 +525,7 @@ async def _recorded_tool_message(
         return None
     try:
         recorded = await checkpointer.aget_tool_result(config, tool_call_id)
-        if isinstance(recorded, dict) and recorded.get("__kind__") == "message":
+        if isinstance(recorded, dict) and recorded.get("__kind__") in ("message", "tool_result"):
             return Message.model_validate(recorded["value"])
     except Exception as e:  # a ledger read must never block the repair
         logger.warning("Could not read tool ledger for call %s (%s)", tool_call_id, e)
