@@ -119,7 +119,7 @@ class TestOpenAIChat:
         delta = SimpleNamespace(tool_calls=[tool_call])
         blocks: list = []
         calls: list = []
-        OpenAIConverter()._process_delta_tool_calls(delta, calls, set(), blocks)
+        OpenAIConverter()._process_delta_tool_calls(delta, calls, {}, blocks)
         assert calls[0]["function"]["arguments"] == raw
         assert blocks[0].args == _expected(raw)[0]
 
