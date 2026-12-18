@@ -180,6 +180,7 @@ class LocalExecMixin:
 
             return {
                 "state": state,
+                "fields": sorted(result.state or ()),
                 "messages": Message.tool_message(
                     content=[
                         ToolResultBlock(

@@ -542,11 +542,14 @@ class ToolNode(
                 await self._mcp_execute(name, args, tool_call_id, config, callback_manager)
             )
         elif name in self._funcs:
-            result = clean_unstorable(
-                await self._internal_execute(
-                    name, args, tool_call_id, config, state, callback_manager, emit=emit
-                )
+            result = await self._internal_execute(
+                name, args, tool_call_id, config, state, callback_manager, emit=emit
             )
+            if isinstance(result, dict):
+                # Clean each value on its own: a NUL in the message must not rebuild the state.
+                result = {key: clean_unstorable(value) for key, value in result.items()}
+            else:
+                result = clean_unstorable(result)
         else:
             result = self._unknown_tool(name, args, tool_call_id, config)
 

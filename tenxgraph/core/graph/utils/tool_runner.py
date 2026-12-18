@@ -269,7 +269,7 @@ class ToolRunner(ToolRuntimeMixin):
         tool_call_id = tool_call.get("id", "")
 
         ledger_key, recorded = await self._ledger_lookup(
-            checkpointer, config, origin_message_id, tool_call_id, function_name
+            checkpointer, config, origin_message_id, tool_call_id, function_name, state
         )
         if recorded is not None:
             if queue is not None:
