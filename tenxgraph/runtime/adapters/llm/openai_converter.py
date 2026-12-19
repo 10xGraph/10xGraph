@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import importlib.util
 import inspect
 import logging
@@ -78,6 +79,58 @@ class _PendingToolCall:
                 self.fragments[0] if len(self.fragments) == 1 else self.fragments
             )
         return self.raw
+
+
+class _StreamMediaAccumulator:
+    """Collect image blocks and independently streamed audio fields."""
+
+    def __init__(self) -> None:
+        self.blocks: list[AudioBlock | ImageBlock] = []
+        self.audio_data: list[str] = []
+        self.audio_transcript: list[str] = []
+        self.audio_position: int | None = None
+
+    def add_audio_delta(self, delta: Any) -> None:
+        audio = getattr(delta, "audio", None)
+        if isinstance(audio, dict):
+            data = audio.get("data")
+            transcript = audio.get("transcript")
+        else:
+            data = getattr(audio, "data", None)
+            transcript = getattr(audio, "transcript", None)
+        if isinstance(data, str) and data:
+            self.audio_data.append(data)
+        if isinstance(transcript, str) and transcript:
+            self.audio_transcript.append(transcript)
+
+    def add_message(self, message: Message) -> None:
+        for block in message.content:
+            if isinstance(block, AudioBlock) and self.audio_position is None:
+                self.audio_position = len(self.blocks)
+            elif isinstance(block, ImageBlock):
+                self.blocks.append(block)
+
+    def finish(self, converter: OpenAIConverter) -> list[AudioBlock | ImageBlock]:
+        if self.audio_data:
+            try:
+                data = base64.b64encode(
+                    b"".join(base64.b64decode(chunk, validate=True) for chunk in self.audio_data)
+                ).decode("ascii")
+            except ValueError:
+                logger.warning("Invalid base64 in streamed audio; omitting final audio block")
+                return self.blocks
+            audio = converter._extract_audio_block(
+                {
+                    "data": data,
+                    "transcript": "".join(self.audio_transcript) or None,
+                }
+            )
+            if audio is not None:
+                position = (
+                    self.audio_position if self.audio_position is not None else len(self.blocks)
+                )
+                self.blocks.insert(position, audio)
+        return self.blocks
 
 
 class OpenAIConverter(BaseConverter):
@@ -600,6 +653,7 @@ class OpenAIConverter(BaseConverter):
             Message: Converted message chunk from the stream.
         """
         accumulated_content = ""
+        media = _StreamMediaAccumulator()
         tool_calls = []
         pending: dict[int, _PendingToolCall] = {}
         accumulated_reasoning_content = ""
@@ -626,6 +680,7 @@ class OpenAIConverter(BaseConverter):
                 reason = getattr(choices[0], "finish_reason", None)
                 if isinstance(reason, str) and reason:
                     finish_reason = reason
+                media.add_audio_delta(getattr(choices[0], "delta", None))
             accumulated_content, accumulated_reasoning_content, message = self._process_chunk(
                 chunk,
                 accumulated_content,
@@ -635,6 +690,7 @@ class OpenAIConverter(BaseConverter):
                 message_id,
             )
             if message:
+                media.add_message(message)
                 yield message
 
         # Wait for the end of the stream before parsing or exposing indexed arguments.
@@ -676,7 +732,7 @@ class OpenAIConverter(BaseConverter):
         message = Message(
             role="assistant",
             message_id=message_id,
-            content=blocks,
+            content=order_blocks([*blocks, *media.finish(self)]),
             delta=False,
             tools_calls=tool_calls,
             metadata=metadata,

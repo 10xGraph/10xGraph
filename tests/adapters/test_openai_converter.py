@@ -527,13 +527,15 @@ async def test_streaming_conversion(converter):
     assert final_msg.content[2].name == "calc"
 
 
-def _chat_chunk(*calls, finish=None):
+def _chat_chunk(*calls, finish=None, **delta):
     from openai.types.chat import ChatCompletionChunk
 
+    if calls:
+        delta["tool_calls"] = list(calls)
     return ChatCompletionChunk.model_validate({
         "id": "chat-1", "object": "chat.completion.chunk", "created": 0, "model": "gpt-4o",
         "choices": [{
-            "index": 0, "delta": {"tool_calls": list(calls)} if calls else {},
+            "index": 0, "delta": delta,
             "finish_reason": finish,
         }],
     })
@@ -574,6 +576,22 @@ async def test_stream_interleaved_tool_calls(converter):
         {"id": "call_A", "type": "function", "function": {"name": "weather", "arguments": '{"city":"Paris"}'}},
         {"id": "call_B", "type": "function", "function": {"name": "time", "arguments": '{"tz":"CET"}'}},
     ]
+
+
+@pytest.mark.asyncio
+async def test_stream_tool_arguments_survive_interleaved_media(converter):
+    stream = [
+        _chat_chunk(_tool_delta(0, '{"x":', "call_A", "calc"), audio={"data": "YQ=="}),
+        _chat_chunk(images=[{"url": "https://example.test/image.png"}]),
+        _chat_chunk(_tool_delta(0, "1}"), audio={"data": "Yg=="}),
+        _chat_chunk(finish="tool_calls"),
+    ]
+    messages = [m async for m in converter.convert_streaming_response({}, "MAIN", stream)]
+    final = messages[-1]
+    assert [type(b) for b in final.content] == [AudioBlock, ImageBlock, ToolCallBlock]
+    assert final.content[0].media.data_base64 == "YWI="
+    assert final.content[2].args == {"x": 1}
+    assert [call["id"] for call in final.tools_calls] == ["call_A"]
 
 
 @pytest.mark.asyncio
