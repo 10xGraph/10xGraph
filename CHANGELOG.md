@@ -38,7 +38,8 @@ From `1.0.0` on, `10xgraph`, `10xgraph-api` and `10xgraph-client` are versioned 
 ## [Unreleased]
 
 ### Fixed
-
+- Preserve image and audio blocks in final OpenAI Chat stream messages, and image,
+  audio and video blocks in final Google GenAI stream messages.
 - Resuming a run directly at a ToolNode discovers pending MCP tools without a prior model step.
 - OpenAI Responses streaming: the final message carries `model`, `response_id` and `finish_reason`, as the non-stream path does.
 - Anthropic streaming keeps the input and cache token counts from `message_start`, and keeps `server_tool_use` blocks and server tool results in the final message.
