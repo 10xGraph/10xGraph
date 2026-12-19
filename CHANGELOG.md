@@ -38,6 +38,7 @@ From `1.0.0` on, `10xgraph`, `10xgraph-api` and `10xgraph-client` are versioned 
 ## [Unreleased]
 
 ### Fixed
+- OpenAI Chat streaming now assembles tool arguments split across chunks, including interleaved parallel calls.
 - Preserve image and audio blocks in final OpenAI Chat stream messages, and image,
   audio and video blocks in final Google GenAI stream messages.
 - Resuming a run directly at a ToolNode discovers pending MCP tools without a prior model step.

@@ -5,6 +5,7 @@ import importlib.util
 import inspect
 import logging
 from collections.abc import AsyncGenerator
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
@@ -39,6 +40,45 @@ logger = logging.getLogger("tenxgraph.adapters.openai")
 
 # The SDK is imported where it is used: importing it here costs about 0.2 s at startup.
 HAS_OPENAI = importlib.util.find_spec("openai") is not None
+
+
+@dataclass
+class _PendingToolCall:
+    """One indexed Chat Completions call, private to a single response stream."""
+
+    raw: dict[str, Any] = field(default_factory=dict)
+    fragments: list[Any] = field(default_factory=list)
+
+    def add(self, delta: Any) -> None:
+        # Only the first delta normally carries the ID, type and function name.
+        if not self.raw and hasattr(delta, "model_dump"):
+            self.raw = delta.model_dump()
+        if getattr(delta, "id", None):
+            self.raw["id"] = delta.id
+        if getattr(delta, "type", None):
+            self.raw["type"] = delta.type
+        function = getattr(delta, "function", None)
+        if getattr(function, "name", None):
+            self.raw["function"] = {**(self.raw.get("function") or {}), "name": function.name}
+        arguments = getattr(function, "arguments", None)
+        if arguments is not None and arguments != "":
+            self.fragments.append(arguments)
+
+    def finish(self) -> dict[str, Any] | None:
+        function = self.raw.get("function")
+        if not self.raw.get("id") or not function or not function.get("name"):
+            return None
+        # The result is replayed as an assistant message on the next request.
+        self.raw.pop("index", None)
+        self.raw["type"] = self.raw.get("type") or "function"
+        if all(isinstance(part, str) for part in self.fragments):
+            function["arguments"] = "".join(self.fragments)
+        else:
+            # Accept an already-decoded object. Mixed fragments must fail validation.
+            function["arguments"] = (
+                self.fragments[0] if len(self.fragments) == 1 else self.fragments
+            )
+        return self.raw
 
 
 class _StreamMediaAccumulator:
@@ -406,7 +446,7 @@ class OpenAIConverter(BaseConverter):
         self,
         delta: Any,
         tool_calls: list,
-        tool_ids: set,
+        pending: dict[int, _PendingToolCall],
         content_blocks: list,
     ) -> None:
         """Process tool calls from delta.
@@ -414,19 +454,23 @@ class OpenAIConverter(BaseConverter):
         Args:
             delta: Delta object from streaming response.
             tool_calls: List to append tool calls to.
-            tool_ids: Set to track tool call IDs.
+            pending: Indexed calls awaiting the rest of their arguments.
             content_blocks: List to append tool call blocks to.
         """
         if not hasattr(delta, "tool_calls") or not delta.tool_calls:
             return
 
         for tc in delta.tool_calls:
-            if not tc or not hasattr(tc, "id") or not tc.id:
-                continue
-            if tc.id in tool_ids:
+            index = getattr(tc, "index", None)
+            if isinstance(index, int):
+                if index not in pending:
+                    pending[index] = _PendingToolCall()
+                pending[index].add(tc)
                 continue
 
-            tool_ids.add(tc.id)
+            # Some compatible providers send whole, unindexed calls.
+            if not getattr(tc, "id", None) or any(call["id"] == tc.id for call in tool_calls):
+                continue
 
             # Extract function details
             func_name = tc.function.name if hasattr(tc, "function") and tc.function else ""
@@ -469,7 +513,7 @@ class OpenAIConverter(BaseConverter):
         accumulated_content: str,
         accumulated_reasoning_content: str,
         tool_calls: list,
-        tool_ids: set,
+        pending: dict[int, _PendingToolCall],
         message_id: str | int,
     ) -> tuple[str, str, Message | None]:
         """
@@ -480,7 +524,7 @@ class OpenAIConverter(BaseConverter):
             accumulated_content: Accumulated text content so far.
             accumulated_reasoning_content: Accumulated reasoning content so far.
             tool_calls: List of tool calls detected so far.
-            tool_ids: Set of tool call IDs to avoid duplicates.
+            pending: Indexed calls awaiting the rest of their arguments.
             message_id: The id shared by every message of this response.
 
         Returns:
@@ -502,7 +546,7 @@ class OpenAIConverter(BaseConverter):
         accumulated_reasoning_content += reasoning_part
 
         # Handle tool calls if present
-        self._process_delta_tool_calls(delta, tool_calls, tool_ids, content_blocks)
+        self._process_delta_tool_calls(delta, tool_calls, pending, content_blocks)
 
         output_message = Message(
             message_id=message_id,
@@ -611,7 +655,7 @@ class OpenAIConverter(BaseConverter):
         accumulated_content = ""
         media = _StreamMediaAccumulator()
         tool_calls = []
-        tool_ids = set()
+        pending: dict[int, _PendingToolCall] = {}
         accumulated_reasoning_content = ""
         finish_reason: str | None = None
         stream_usage: TokenUsages | None = None
@@ -642,12 +686,20 @@ class OpenAIConverter(BaseConverter):
                 accumulated_content,
                 accumulated_reasoning_content,
                 tool_calls,
-                tool_ids,
+                pending,
                 message_id,
             )
             if message:
                 media.add_message(message)
                 yield message
+
+        # Wait for the end of the stream before parsing or exposing indexed arguments.
+        seen = {tc["id"] for tc in tool_calls}
+        for index in sorted(pending):
+            call = pending[index].finish()
+            if call and call["id"] not in seen:
+                tool_calls.append(call)
+                seen.add(call["id"])
 
         # After streaming, yield final message
         metadata = meta or {}

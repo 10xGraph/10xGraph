@@ -527,6 +527,105 @@ async def test_streaming_conversion(converter):
     assert final_msg.content[2].name == "calc"
 
 
+def _chat_chunk(*calls, finish=None, **delta):
+    from openai.types.chat import ChatCompletionChunk
+
+    if calls:
+        delta["tool_calls"] = list(calls)
+    return ChatCompletionChunk.model_validate({
+        "id": "chat-1", "object": "chat.completion.chunk", "created": 0, "model": "gpt-4o",
+        "choices": [{
+            "index": 0, "delta": delta,
+            "finish_reason": finish,
+        }],
+    })
+
+
+def _tool_delta(index, arguments, call_id=None, name=None):
+    call = {"index": index, "function": {"arguments": arguments}}
+    if call_id:
+        call.update(id=call_id, type="function")
+    if name:
+        call["function"]["name"] = name
+    return call
+
+
+@pytest.mark.asyncio
+async def test_stream_interleaved_tool_calls(converter):
+    async def stream():
+        yield _chat_chunk(_tool_delta(0, "", "call_A", "weather"))
+        yield _chat_chunk(_tool_delta(0, '{"ci'), _tool_delta(1, '{"tz":', "call_B", "time"))
+        yield _chat_chunk(_tool_delta(1, '"CET"}'))
+        yield _chat_chunk(_tool_delta(0, 'ty":"Paris"}'))
+        yield _chat_chunk(finish="tool_calls")
+
+    messages = [m async for m in converter.convert_streaming_response({}, "MAIN", stream())]
+    for delta in messages[:-1]:
+        assert delta.delta
+        assert not any(isinstance(b, ToolCallBlock) for b in delta.content)
+        assert not delta.tools_calls
+
+    final = messages[-1]
+    assert final.delta is False
+    assert final.metadata["finish_reason"] == "tool_calls"
+    assert [(b.id, b.name, b.args) for b in final.content] == [
+        ("call_A", "weather", {"city": "Paris"}),
+        ("call_B", "time", {"tz": "CET"}),
+    ]
+    assert final.tools_calls == [
+        {"id": "call_A", "type": "function", "function": {"name": "weather", "arguments": '{"city":"Paris"}'}},
+        {"id": "call_B", "type": "function", "function": {"name": "time", "arguments": '{"tz":"CET"}'}},
+    ]
+
+
+@pytest.mark.asyncio
+async def test_stream_tool_arguments_survive_interleaved_media(converter):
+    stream = [
+        _chat_chunk(_tool_delta(0, '{"x":', "call_A", "calc"), audio={"data": "YQ=="}),
+        _chat_chunk(images=[{"url": "https://example.test/image.png"}]),
+        _chat_chunk(_tool_delta(0, "1}"), audio={"data": "Yg=="}),
+        _chat_chunk(finish="tool_calls"),
+    ]
+    messages = [m async for m in converter.convert_streaming_response({}, "MAIN", stream)]
+    final = messages[-1]
+    assert [type(b) for b in final.content] == [AudioBlock, ImageBlock, ToolCallBlock]
+    assert final.content[0].media.data_base64 == "YWI="
+    assert final.content[2].args == {"x": 1}
+    assert [call["id"] for call in final.tools_calls] == ["call_A"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("tail, expected", [('1}', {"x": 1}), ('broken', {})])
+async def test_stream_keeps_raw_tool_arguments_for_tool_node(converter, tail, expected):
+    stream = [
+        _chat_chunk(_tool_delta(0, '{"x":', "call_A", "calc")),
+        _chat_chunk(_tool_delta(0, tail)),
+        _chat_chunk(finish="tool_calls"),
+    ]
+    messages = [m async for m in converter.convert_streaming_response({}, "MAIN", stream)]
+    assert messages[-1].tools_calls[0]["function"]["arguments"] == '{"x":' + tail
+    assert messages[-1].content[0].args == expected
+
+
+@pytest.mark.asyncio
+async def test_stream_keeps_decoded_arguments_and_skips_orphan_fragments(converter):
+    from types import SimpleNamespace
+
+    call = SimpleNamespace(
+        index=0, id="call_A", function=SimpleNamespace(name="calc", arguments={"x": 1})
+    )
+    delta = SimpleNamespace(tool_calls=[call])
+    stream = [
+        SimpleNamespace(choices=[SimpleNamespace(delta=delta)]),
+        _chat_chunk(_tool_delta(1, "orphan")),
+    ]
+    messages = [m async for m in converter.convert_streaming_response({}, "MAIN", stream)]
+    assert messages[-1].tools_calls == [
+        {"id": "call_A", "type": "function", "function": {"name": "calc", "arguments": {"x": 1}}}
+    ]
+    assert messages[-1].content[0].args == {"x": 1}
+
+
 @pytest.mark.asyncio
 async def test_streaming_inline_think_thought(converter):
     class MockChunk:
