@@ -602,6 +602,7 @@ async def finalize_cancelled_run(
     reason: str = CANCELLED_REASON,
     last_save: LastSave | None = None,
     resume_at: str | None = None,
+    on_completed: Callable[[], None] | None = None,
 ) -> None:
     """Save a cancelled run as INTERRUPTED so the thread stays usable.
 
@@ -636,12 +637,16 @@ async def finalize_cancelled_run(
             await asyncio.wait({prior})
         if last_save is not None and last_save.finished_completed():
             logger.info("Run on thread '%s' was cancelled after its final save", thread_id)
+            if on_completed is not None:
+                on_completed()
             return
         if resume_at == END:
             logger.info("Run on thread '%s' was cancelled after its last node", thread_id)
             clear_resume_values(state)
             state.complete()
             await sync_data(state=state, config=config, messages=messages, trim=True)
+            if on_completed is not None:
+                on_completed()
             return
         try:
             await close_unanswered_tool_calls(state, config, messages)
