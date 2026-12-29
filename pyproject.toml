@@ -61,7 +61,7 @@ dependencies = [
     # 0.7.0 is required: it keeps 0.6's per-task active container (no thread-local leak
     # between concurrent runs, set_current() returns a token) and fixes the async factory
     # and override bugs listed in cleanup-review/INJECTQ_BUGS.md.
-    "injectq>=0.7.0,<0.8",
+    "injectq>=0.7.1,<0.8",
     "pydantic>=2.0,<3",
     "PyYAML>=6.0",
     "python-dotenv>=1.0",
